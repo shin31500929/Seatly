@@ -13,6 +13,17 @@ describe('session rules', () => {
     expect(detectUsageNotice(new Date('2026-01-01T10:10:00Z'), now)).toBe('usage_10');
     expect(detectUsageNotice(new Date('2026-01-01T10:05:00Z'), now)).toBe('usage_5');
     expect(detectUsageNotice(new Date('2026-01-01T10:00:00Z'), now)).toBe('usage_end');
+    expect(detectUsageNotice(new Date('2026-01-01T10:11:00Z'), now)).toBeNull();
+  });
+
+  it('still sends a notice when the scheduler skipped the exact minute', () => {
+    const now = new Date('2026-01-01T12:00:00Z');
+    // 残り9分（10分前のタイミングを逃した）→ 10分前の通知を送る
+    expect(detectUsageNotice(new Date('2026-01-01T10:09:00Z'), now)).toBe('usage_10');
+    expect(detectUsageNotice(new Date('2026-01-01T10:03:00Z'), now)).toBe('usage_5');
+    expect(detectAwayNotice(new Date('2026-01-01T11:38:00Z'), now)).toBe('away_10');
+    expect(detectAwayNotice(new Date('2026-01-01T11:25:00Z'), now)).toBe('away_end');
+    expect(detectAwayNotice(new Date('2026-01-01T11:51:00Z'), now)).toBeNull();
   });
 
   it('detects away notices', () => {

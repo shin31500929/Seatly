@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Gender, EntryMethod, Rarity, SeatState, SessionState, SeatType } from '@prisma/client';
 
 const emit = vi.fn();
-vi.mock('../socket.js', () => ({ getSocket: () => ({ emit }) }));
+const to = vi.fn(() => ({ emit }));
+vi.mock('../socket.js', () => ({ getSocket: () => ({ emit, to }), userRoom: (id: string) => `user:${id}` }));
 
 const { prisma } = await import('../lib/prisma.js');
 const { startSession, finishSession, releaseExpiredSessions, SessionConflictError } = await import(
@@ -116,6 +117,21 @@ describe('finishSession', () => {
   });
 });
 
+describe('stamps', () => {
+  it.each([
+    ['user', 1],
+    ['staff', 1],
+    ['usage_limit', 0],
+    ['away_limit', 0],
+  ] as const)('awards %s endings %i stamp(s)', async (reason, count) => {
+    const { store, seat, users } = await fixture();
+    const s = await startSession(input(users[0].id, store.id, seat.id));
+    const result = await finishSession(s.id, reason);
+    expect(await prisma.stampAcquisition.count()).toBe(count);
+    expect(result?.stamp ? 1 : 0).toBe(count);
+  });
+});
+
 describe('releaseExpiredSessions', () => {
   const now = new Date('2026-01-01T12:00:00Z');
 
@@ -129,6 +145,8 @@ describe('releaseExpiredSessions', () => {
     const history = await prisma.usageHistory.findUniqueOrThrow({ where: { sessionId: s.id } });
     expect(history.forced).toBe(true);
     expect(await prisma.notification.count({ where: { userId: users[0].id, kind: 'released_away_limit' } })).toBe(1);
+    // 自動解放ではスタンプを付与しない
+    expect(await prisma.stampAcquisition.count()).toBe(0);
     expect(emit).toHaveBeenCalledWith('seat:updated', { seatId: seat.id, state: SeatState.VACANT });
   });
 
@@ -138,6 +156,7 @@ describe('releaseExpiredSessions', () => {
 
     expect(await releaseExpiredSessions(now)).toEqual([{ sessionId: s.id, reason: 'usage_limit' }]);
     expect((await prisma.seat.findUniqueOrThrow({ where: { id: seat.id } })).state).toBe(SeatState.VACANT);
+    expect(await prisma.stampAcquisition.count()).toBe(0);
   });
 
   it('applies the 2 hour limit even while away', async () => {
@@ -173,6 +192,9 @@ describe('runSchedulerTick', () => {
 
     const kinds = (await prisma.notification.findMany({ where: { userId: users[0].id } })).map((n) => n.kind);
     expect(kinds).toEqual(expect.arrayContaining(['away_end', 'released_away_limit']));
+    // 通知は本人のルームへすぐ送られる
+    expect(to).toHaveBeenCalledWith(`user:${users[0].id}`);
+    expect(emit).toHaveBeenCalledWith('notification', expect.objectContaining({ kind: 'away_end', userId: users[0].id }));
     expect((await prisma.session.findUniqueOrThrow({ where: { id: s.id } })).state).toBe(SessionState.FORCE_ENDED);
     expect((await prisma.seat.findUniqueOrThrow({ where: { id: seat.id } })).state).toBe(SeatState.VACANT);
   });

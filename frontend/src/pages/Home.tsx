@@ -20,8 +20,19 @@ export function Home() {
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(true);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
   const session = current?.session ?? null;
+
+  // Time-limit notices are pushed over Socket.IO as they happen; this catches up on ones sent
+  // while the page was closed or offline.
+  const loadNotifications = useCallback(async () => {
+    try {
+      setNotifications(await api<AppNotification[]>('/api/notifications/me'));
+    } catch {
+      // Notices are a nice-to-have; the session card still shows the remaining time.
+    }
+  }, []);
 
   const loadCurrent = useCallback(async () => {
     try {
@@ -56,6 +67,11 @@ export function Home() {
     void loadSeats(storeId);
   }, [storeId, loadSeats]);
 
+  const sessionId = session?.id;
+  useEffect(() => {
+    if (sessionId) void loadNotifications();
+  }, [sessionId, loadNotifications]);
+
   useSeatSocket({
     onSeatUpdated: (seatId, state) => {
       setSeats((prev) => prev.map((s) => (s.id === seatId ? { ...s, state } : s)));
@@ -69,7 +85,9 @@ export function Home() {
     onReconnect: () => {
       void loadSeats(storeId);
       void loadCurrent();
+      void loadNotifications();
     },
+    onNotification: (n) => setNotifications((prev) => (prev.some((p) => p.id === n.id) ? prev : [n, ...prev])),
     onLayoutChanged: (changed) => {
       if (changed === storeId) void loadSeats(storeId);
     },
@@ -112,7 +130,7 @@ export function Home() {
 
       {session && current ? (
         <>
-          <SessionNotifications session={session} />
+          <SessionNotifications session={session} notifications={notifications} />
           <MySessionCard current={{ ...current, session }} onChanged={loadCurrent} onEnded={handleEnded} />
         </>
       ) : null}
@@ -168,25 +186,11 @@ export function Home() {
   );
 }
 
-/** The backend writes time-limit notices to the DB once a minute; poll them while seated. */
-function SessionNotifications({ session }: { session: Session }) {
-  const [items, setItems] = useState<AppNotification[]>([]);
+/** Shows the newest time-limit notice for the current visit until the user dismisses it. */
+function SessionNotifications({ session, notifications }: { session: Session; notifications: AppNotification[] }) {
   const [dismissed, setDismissed] = useState<string[]>(() => JSON.parse(sessionStorage.getItem(DISMISSED_KEY) ?? '[]'));
-
-  useEffect(() => {
-    let alive = true;
-    const since = new Date(session.startedAt).getTime();
-    const load = () =>
-      api<AppNotification[]>('/api/notifications/me')
-        .then((all) => alive && setItems(all.filter((n) => new Date(n.createdAt).getTime() >= since)))
-        .catch(() => undefined);
-    void load();
-    const id = setInterval(load, 30_000);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, [session.id, session.startedAt]);
+  const since = new Date(session.startedAt).getTime();
+  const items = notifications.filter((n) => new Date(n.createdAt).getTime() >= since);
 
   const latest = items.find((n) => !dismissed.includes(n.id));
   if (!latest) return null;
@@ -234,7 +238,9 @@ function StampAward({ stamp, onClose }: { stamp: StampDesign | null; onClose: ()
 }
 
 function forceEndedNotice(reason?: string): string {
-  if (reason === 'usage_limit') return 'ご利用時間（2時間）が終了したため、お席を解放しました。ご利用ありがとうございました。';
-  if (reason === 'away_limit') return '離席時間（30分）を過ぎたため、お席を解放しました。ご利用ありがとうございました。';
+  if (reason === 'usage_limit')
+    return 'ご利用時間（2時間）が終了したため、お席を解放しました。時間切れによる解放のため、スタンプは付きません。';
+  if (reason === 'away_limit')
+    return '離席時間（30分）を過ぎたため、お席を解放しました。時間切れによる解放のため、スタンプは付きません。';
   return '店員によりお席が解放されました。ご利用ありがとうございました。';
 }

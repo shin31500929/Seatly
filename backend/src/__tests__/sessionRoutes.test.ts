@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import request from 'supertest';
 import { Role, SeatState, SeatType, SessionState } from '@prisma/client';
 
-vi.mock('../socket.js', () => ({ getSocket: () => ({ emit: vi.fn() }) }));
+vi.mock('../socket.js', () => ({ getSocket: () => ({ emit: vi.fn(), to: () => ({ emit: vi.fn() }) }), userRoom: (id: string) => `user:${id}` }));
 
 const { prisma } = await import('../lib/prisma.js');
 const { app } = await import('../app.js');

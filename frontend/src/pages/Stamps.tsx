@@ -41,7 +41,7 @@ export function Stamps() {
           <span className="tag">合計 {items.length}個</span>
         </div>
         {collection.length === 0 ? (
-          <p className="muted">まだスタンプがありません。席の利用を終了するとスタンプが1つもらえます。</p>
+          <p className="muted">まだスタンプがありません。席の利用を「利用終了」で終えるとスタンプが1つもらえます（時間切れで自動解放された場合は付きません）。</p>
         ) : (
           <ul className="stamp-grid">
             {collection.map(({ stamp, count, first }) => (
