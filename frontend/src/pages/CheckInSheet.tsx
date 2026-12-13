@@ -65,9 +65,9 @@ export function CheckInSheet({ seat, storeId, usageMinutes, onClose, onStarted }
                 onChange={(e) => setEntryToken(e.target.value)}
               />
               {import.meta.env.DEV ? (
-                <button type="button" className="link" onClick={() => setEntryToken(`store:${storeId}`)}>
-                  開発用: QR読み取り済みにする
-                </button>
+                <p className="muted">
+                  開発用: バックエンドの <code>npm run prisma:seed</code> が出力する入店URLを開くと読み取り済みになります。
+                </p>
               ) : null}
             </>
           )}

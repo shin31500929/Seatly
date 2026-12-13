@@ -102,6 +102,7 @@ User 1---* Notification
 ### 入店QRトークン
 - 形式: `store:<storeId>:<HMAC-SHA256署名>`（`ENTRY_QR_SECRET` で署名）
 - 利用開始時、署名と `storeId` の一致を検証。別店舗のトークンや署名なしの `store:` は拒否。
+- ローカル開発では `npm run prisma:seed` が入店URL（`?entry=<token>`）を出力するので、それを開くと入店済みになる。
 
 ## 10. 権限設計
 - USER: 自席利用操作、履歴/スタンプ閲覧
