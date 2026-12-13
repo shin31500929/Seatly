@@ -7,6 +7,7 @@ vi.mock('../socket.js', () => ({ getSocket: () => ({ emit: vi.fn() }) }));
 const { prisma } = await import('../lib/prisma.js');
 const { app } = await import('../app.js');
 const { signJwt } = await import('../auth.js');
+const { createStoreQrToken } = await import('../entryAuth.js');
 
 async function setup() {
   await prisma.notification.deleteMany();
@@ -24,7 +25,7 @@ async function setup() {
     ['r1', 'r2'].map((n) => prisma.user.create({ data: { email: `${n}@test.local`, passwordHash: 'x', name: n } })),
   );
   const tokens = users.map((u) => signJwt({ id: u.id, role: Role.USER, email: u.email, name: u.name }));
-  const body = { storeId: store.id, seatId: seat.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: 'store:x' };
+  const body = { storeId: store.id, seatId: seat.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createStoreQrToken(store.id) };
   return { seat, tokens, body };
 }
 
