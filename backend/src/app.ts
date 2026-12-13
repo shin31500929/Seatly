@@ -241,6 +241,45 @@ app.post('/api/staff/sessions/:sessionId/force-end', requireAuth, requireRole(Ro
   res.json(result.session);
 });
 
+// 店員用の座席一覧：各席の利用中セッション（強制解放に必要なID・経過時間・利用者名）を含める
+app.get('/api/staff/stores/:storeId/seats', requireAuth, requireRole(Role.STAFF, Role.ADMIN), async (req, res) => {
+  const storeId = String(req.params.storeId);
+  const store = await prisma.store.findUnique({ where: { id: storeId } });
+  if (!store) {
+    res.status(404).json({ message: 'Store not found' });
+    return;
+  }
+  const seats = await prisma.seat.findMany({
+    where: { storeId },
+    orderBy: { code: 'asc' },
+    include: {
+      sessions: {
+        where: { state: { in: [SessionState.ACTIVE, SessionState.AWAY] } },
+        orderBy: { startedAt: 'desc' },
+        take: 1,
+        include: { user: { select: { name: true } } },
+      },
+    },
+  });
+  res.json({
+    seats: seats.map(({ sessions, ...seat }) => {
+      const open = sessions[0];
+      const session = open
+        ? {
+            id: open.id,
+            state: open.state,
+            peopleCount: open.peopleCount,
+            startedAt: open.startedAt,
+            awayStartedAt: open.awayStartedAt,
+            userName: open.user.name,
+          }
+        : null;
+      return { ...seat, color: seatColor(seat.state), session };
+    }),
+    limits: { usageMinutes: config.usageLimitMinutes, awayMinutes: config.awayLimitMinutes },
+  });
+});
+
 app.get('/api/staff/dashboard', requireAuth, requireRole(Role.STAFF, Role.ADMIN), async (_req, res) => {
   const sessions = await prisma.session.findMany({
     where: { state: { in: [SessionState.ACTIVE, SessionState.AWAY] } },

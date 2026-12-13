@@ -62,6 +62,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   'Time limit exceeded; seat was released': '離席時間（30分）を過ぎたため、お席は解放されました。',
   'Session is no longer active': 'この利用はすでに終了しています。画面を更新してください。',
   'Session is no longer away': 'この利用はすでに終了しています。画面を更新してください。',
+  'Store not found': '店舗が見つかりません。',
+  Forbidden: 'この操作には店員アカウントが必要です。',
 };
 
 function translateError(status: number, raw: string): string {

@@ -5,13 +5,18 @@ type Props = {
   seats: Seat[];
   width: number;
   mySeatId: string | null;
-  selectable: boolean;
+  /** true: vacant seats can be tapped (customer). A function decides per seat (staff). */
+  selectable: boolean | ((seat: Seat) => boolean);
   onSelect: (seat: Seat) => void;
+  /** Extra class per seat, e.g. to flag seats that need staff attention. */
+  seatClass?: (seat: Seat) => string;
+  /** Second line under the seat code, e.g. remaining time for staff. */
+  seatNote?: (seat: Seat) => string | null;
 };
 
 const SEAT_SIZE = 44;
 
-export function SeatMap({ seats, width, mySeatId, selectable, onSelect }: Props) {
+export function SeatMap({ seats, width, mySeatId, selectable, onSelect, seatClass, seatNote }: Props) {
   if (seats.length === 0) return <p className="muted">この店舗には席が登録されていません。</p>;
 
   // Seat x/y are the seat's top-left corner in store-layout units. Crop the layout to
@@ -26,11 +31,13 @@ export function SeatMap({ seats, width, mySeatId, selectable, onSelect }: Props)
     <div className="seat-map" style={{ aspectRatio: `${w} / ${height}` }}>
       {seats.map((seat) => {
         const mine = seat.id === mySeatId;
-        const available = selectable && seat.state === 'VACANT';
+        const available = typeof selectable === 'function' ? selectable(seat) : selectable && seat.state === 'VACANT';
+        const note = seatNote?.(seat);
+        const extra = seatClass?.(seat);
         return (
           <button
             key={seat.id}
-            className={`seat seat-${seat.state.toLowerCase()}${mine ? ' seat-mine' : ''}`}
+            className={`seat seat-${seat.state.toLowerCase()}${mine ? ' seat-mine' : ''}${extra ? ` ${extra}` : ''}`}
             style={{
               left: `${(seat.x / w) * 100}%`,
               top: `${((seat.y - minY) / height) * 100}%`,
@@ -42,6 +49,7 @@ export function SeatMap({ seats, width, mySeatId, selectable, onSelect }: Props)
             title={`${seat.code}（${SEAT_TYPE_LABEL[seat.type]}）${SEAT_STATE_LABEL[seat.state]}`}
           >
             {seat.code}
+            {note ? <small className="seat-note">{note}</small> : null}
           </button>
         );
       })}
@@ -49,13 +57,17 @@ export function SeatMap({ seats, width, mySeatId, selectable, onSelect }: Props)
   );
 }
 
-export function SeatLegend() {
+export function SeatLegend({ staff = false }: { staff?: boolean }) {
   return (
     <div className="legend">
       <span><i className="dot seat-vacant" />空席</span>
       <span><i className="dot seat-in_use" />利用中</span>
       <span><i className="dot seat-away" />離席中</span>
-      <span><i className="dot seat-mine" />あなたの席</span>
+      {staff ? (
+        <span><i className="dot seat-alert" />上限間近（10分以内）</span>
+      ) : (
+        <span><i className="dot seat-mine" />あなたの席</span>
+      )}
     </div>
   );
 }
