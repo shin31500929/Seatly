@@ -1,0 +1,70 @@
+export const API_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
+
+const TOKEN_KEY = 'tullys.token';
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token: string | null): void {
+  if (token) localStorage.setItem(TOKEN_KEY, token);
+  else localStorage.removeItem(TOKEN_KEY);
+}
+
+export class ApiError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+let onUnauthorized: (() => void) | null = null;
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  onUnauthorized = handler;
+}
+
+export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const token = getToken();
+  const headers: Record<string, string> = {};
+  if (init.body !== undefined) headers['content-type'] = 'application/json';
+  if (token) headers.authorization = `Bearer ${token}`;
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_URL}${path}`, {
+      method: init.method ?? 'GET',
+      headers,
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+    });
+  } catch {
+    throw new ApiError(0, 'サーバーに接続できません。通信状況を確認してください。');
+  }
+
+  if (res.status === 401 && token) onUnauthorized?.();
+
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const raw = data && typeof data.message === 'string' ? data.message : '';
+    throw new ApiError(res.status, translateError(res.status, raw));
+  }
+  return data as T;
+}
+
+const ERROR_MESSAGES: Record<string, string> = {
+  'Invalid credentials': 'メールアドレスまたはパスワードが違います。',
+  'Seat not vacant': 'この席はすでに他の方が利用しています。別の席を選んでください。',
+  'Already using a seat': 'すでに利用中の席があります。',
+  'Entry authentication failed': '入店認証に失敗しました。店内のQRコードを読み取り直してください。',
+  'Seat not found': '席が見つかりません。',
+  'Session not found': '利用情報が見つかりません。画面を更新してください。',
+  'Session already ended': 'この利用はすでに終了しています。',
+};
+
+function translateError(status: number, raw: string): string {
+  if (ERROR_MESSAGES[raw]) return ERROR_MESSAGES[raw];
+  if (status === 400) return '入力内容を確認してください。';
+  if (status === 401) return 'ログインの有効期限が切れました。もう一度ログインしてください。';
+  if (status === 429) return 'アクセスが集中しています。少し待ってからお試しください。';
+  return 'エラーが発生しました。時間をおいて再度お試しください。';
+}

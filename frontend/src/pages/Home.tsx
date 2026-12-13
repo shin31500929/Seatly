@@ -1,0 +1,231 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api } from '../api';
+import { useSeatSocket } from '../useSeatSocket';
+import type { AppNotification, CurrentSession, Seat, Session, StampDesign, Store } from '../types';
+import { RARITY_LABEL } from '../types';
+import { CheckInSheet } from './CheckInSheet';
+import { MySessionCard } from './MySessionCard';
+import { SeatLegend, SeatMap } from './SeatMap';
+
+const DISMISSED_KEY = 'tullys.dismissedNotifications';
+
+export function Home() {
+  const [stores, setStores] = useState<Store[]>([]);
+  const [storeId, setStoreId] = useState('');
+  const [seats, setSeats] = useState<Seat[]>([]);
+  const [current, setCurrent] = useState<CurrentSession | null>(null);
+  const [selected, setSelected] = useState<Seat | null>(null);
+  const [award, setAward] = useState<{ stamp: StampDesign | null } | null>(null);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [connected, setConnected] = useState(true);
+
+  const session = current?.session ?? null;
+
+  const loadCurrent = useCallback(async () => {
+    try {
+      const res = await api<CurrentSession>('/api/sessions/current');
+      setCurrent(res);
+      if (res.session) setStoreId(res.session.storeId);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }, []);
+
+  const loadSeats = useCallback(async (id: string) => {
+    if (!id) return;
+    try {
+      setSeats(await api<Seat[]>(`/api/stores/${id}/seats`));
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    api<Store[]>('/api/stores')
+      .then((items) => {
+        setStores(items);
+        setStoreId((prev) => prev || items[0]?.id || '');
+      })
+      .catch((err: Error) => setError(err.message));
+    void loadCurrent();
+  }, [loadCurrent]);
+
+  useEffect(() => {
+    void loadSeats(storeId);
+  }, [storeId, loadSeats]);
+
+  useSeatSocket({
+    onSeatUpdated: (seatId, state) => {
+      setSeats((prev) => prev.map((s) => (s.id === seatId ? { ...s, state } : s)));
+    },
+    onSessionEvent: (event, sessionId) => {
+      if (session && sessionId === session.id && event === 'session:force-ended') {
+        setNotice('店員によりお席が解放されました。ご利用ありがとうございました。');
+        void loadCurrent();
+      }
+    },
+    onReconnect: () => {
+      void loadSeats(storeId);
+      void loadCurrent();
+    },
+    onConnectionChange: setConnected,
+  });
+
+  const store = stores.find((s) => s.id === storeId);
+  const occupancy = useMemo(() => {
+    if (seats.length === 0) return 0;
+    return Math.round((seats.filter((s) => s.state !== 'VACANT').length / seats.length) * 100);
+  }, [seats]);
+  const vacant = seats.filter((s) => s.state === 'VACANT').length;
+
+  function handleStarted(started: Session) {
+    setSelected(null);
+    setNotice('');
+    setSeats((prev) => prev.map((s) => (s.id === started.seatId ? { ...s, state: 'IN_USE' } : s)));
+    void loadCurrent();
+  }
+
+  function handleEnded(stamp: StampDesign | null) {
+    setCurrent((prev) => (prev ? { ...prev, session: null } : prev));
+    setAward({ stamp });
+    void loadSeats(storeId);
+  }
+
+  return (
+    <>
+      {!connected ? <p className="banner warn">リアルタイム更新が切断されています。再接続中…</p> : null}
+      {error ? (
+        <p className="banner error" role="alert">
+          {error} <button className="link" onClick={() => setError('')}>閉じる</button>
+        </p>
+      ) : null}
+      {notice ? (
+        <p className="banner">
+          {notice} <button className="link" onClick={() => setNotice('')}>閉じる</button>
+        </p>
+      ) : null}
+
+      {session && current ? (
+        <>
+          <SessionNotifications session={session} />
+          <MySessionCard current={{ ...current, session }} onChanged={loadCurrent} onEnded={handleEnded} />
+        </>
+      ) : null}
+
+      {store ? (
+        <section className="card">
+          <div className="row between">
+            {stores.length > 1 && !session ? (
+              <select value={storeId} onChange={(e) => setStoreId(e.target.value)} aria-label="店舗">
+                {stores.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <h2>{store.name}</h2>
+            )}
+            <span className="tag">混雑率 {occupancy}%</span>
+          </div>
+          <p className="muted">
+            {session
+              ? 'お席の状況はリアルタイムで更新されます。'
+              : vacant > 0
+                ? `空席 ${vacant} / ${seats.length}。緑の席をタップして利用を始めましょう。`
+                : '現在満席です。空き次第この画面に反映されます。'}
+          </p>
+          <SeatMap
+            seats={seats}
+            width={store.layoutJson.width ?? 360}
+            mySeatId={session?.seatId ?? null}
+            selectable={!session}
+            onSelect={setSelected}
+          />
+          <SeatLegend />
+        </section>
+      ) : !error ? (
+        <p className="muted">読み込み中…</p>
+      ) : null}
+
+      {selected && store ? (
+        <CheckInSheet
+          seat={selected}
+          storeId={store.id}
+          usageMinutes={current?.limits.usageMinutes ?? 120}
+          onClose={() => setSelected(null)}
+          onStarted={handleStarted}
+        />
+      ) : null}
+
+      {award ? <StampAward stamp={award.stamp} onClose={() => setAward(null)} /> : null}
+    </>
+  );
+}
+
+/** The backend writes time-limit notices to the DB once a minute; poll them while seated. */
+function SessionNotifications({ session }: { session: Session }) {
+  const [items, setItems] = useState<AppNotification[]>([]);
+  const [dismissed, setDismissed] = useState<string[]>(() => JSON.parse(sessionStorage.getItem(DISMISSED_KEY) ?? '[]'));
+
+  useEffect(() => {
+    let alive = true;
+    const since = new Date(session.startedAt).getTime();
+    const load = () =>
+      api<AppNotification[]>('/api/notifications/me')
+        .then((all) => alive && setItems(all.filter((n) => new Date(n.createdAt).getTime() >= since)))
+        .catch(() => undefined);
+    void load();
+    const id = setInterval(load, 30_000);
+    return () => {
+      alive = false;
+      clearInterval(id);
+    };
+  }, [session.id, session.startedAt]);
+
+  const latest = items.find((n) => !dismissed.includes(n.id));
+  if (!latest) return null;
+
+  function dismiss() {
+    const next = [...dismissed, ...items.map((n) => n.id)];
+    setDismissed(next);
+    sessionStorage.setItem(DISMISSED_KEY, JSON.stringify(next));
+  }
+
+  return (
+    <p className="banner warn" role="status">
+      🔔 {latest.message} <button className="link" onClick={dismiss}>OK</button>
+    </p>
+  );
+}
+
+function StampAward({ stamp, onClose }: { stamp: StampDesign | null; onClose: () => void }) {
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet center" onClick={(e) => e.stopPropagation()} role="dialog" aria-labelledby="award-title">
+        <h2 id="award-title">ご利用ありがとうございました</h2>
+        {stamp ? (
+          <>
+            <p className="muted">スタンプを獲得しました！</p>
+            <div className={`stamp big rarity-${stamp.rarity.toLowerCase()}`}>{stamp.imageEmoji}</div>
+            <p>
+              <strong>{stamp.title}</strong> <span className="tag">{RARITY_LABEL[stamp.rarity]}</span>
+            </p>
+          </>
+        ) : (
+          <p className="muted">お席を解放しました。</p>
+        )}
+        <div className="row">
+          <button className="btn grow" onClick={onClose}>
+            閉じる
+          </button>
+          <Link className="btn primary grow" to="/stamps" onClick={onClose}>
+            スタンプを見る
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}

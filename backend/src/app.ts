@@ -11,6 +11,7 @@ import { requireAuth, requireRole, signJwt } from './auth.js';
 import { verifyEntry } from './entryAuth.js';
 import { getSocket } from './socket.js';
 import { seatColor } from './domain/sessionRules.js';
+import { config } from './config.js';
 
 const startSchema = z.object({
   storeId: z.string(),
@@ -94,6 +95,21 @@ app.get('/api/stores/:storeId/seats', requireAuth, async (req, res) => {
       color: seatColor(seat.state),
     })),
   );
+});
+
+app.get('/api/sessions/current', requireAuth, async (req, res) => {
+  const session = await prisma.session.findFirst({
+    where: {
+      userId: req.authUser!.id,
+      state: { in: [SessionState.ACTIVE, SessionState.AWAY] },
+    },
+    include: { seat: true, store: { select: { id: true, name: true } } },
+    orderBy: { startedAt: 'desc' },
+  });
+  res.json({
+    session,
+    limits: { usageMinutes: config.usageLimitMinutes, awayMinutes: config.awayLimitMinutes },
+  });
 });
 
 app.post('/api/sessions/start', requireAuth, async (req, res) => {
@@ -232,7 +248,7 @@ async function finishSession(sessionId: string, forced: boolean) {
   getSocket().emit('seat:updated', { seatId: session.seatId, state: SeatState.VACANT });
   getSocket().emit(forced ? 'session:force-ended' : 'session:ended', { sessionId: session.id });
 
-  return ended;
+  return { session: ended, stamp: selected ?? null };
 }
 
 app.post('/api/sessions/:sessionId/end', requireAuth, async (req, res) => {
@@ -242,21 +258,21 @@ app.post('/api/sessions/:sessionId/end', requireAuth, async (req, res) => {
     res.status(404).json({ message: 'Session not found' });
     return;
   }
-  const ended = await finishSession(session.id, false);
-  if (!ended) {
+  const result = await finishSession(session.id, false);
+  if (!result) {
     res.status(409).json({ message: 'Session already ended' });
     return;
   }
-  res.json(ended);
+  res.json({ ...result.session, stamp: result.stamp });
 });
 
 app.post('/api/staff/sessions/:sessionId/force-end', requireAuth, requireRole(Role.STAFF, Role.ADMIN), async (req, res) => {
-  const ended = await finishSession(String(req.params.sessionId), true);
-  if (!ended) {
+  const result = await finishSession(String(req.params.sessionId), true);
+  if (!result) {
     res.status(404).json({ message: 'Session not found' });
     return;
   }
-  res.json(ended);
+  res.json(result.session);
 });
 
 app.get('/api/staff/dashboard', requireAuth, requireRole(Role.STAFF, Role.ADMIN), async (_req, res) => {

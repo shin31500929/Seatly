@@ -87,6 +87,7 @@ User 1---* Notification
 - `POST /api/auth/login`
 - `GET /api/stores`
 - `GET /api/stores/:storeId/seats`
+- `GET /api/sessions/current`（自分の利用中セッションと制限時間）
 - `POST /api/sessions/start`
 - `POST /api/sessions/:id/leave`
 - `POST /api/sessions/:id/return`
