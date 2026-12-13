@@ -104,8 +104,19 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
   res.status(201).json({ token, role: user.role, name: user.name });
 });
 
+const PORTAL_ROLES: Record<'user' | 'staff' | 'admin', Role[]> = {
+  user: [Role.USER],
+  staff: [Role.STAFF, Role.ADMIN],
+  admin: [Role.ADMIN],
+};
+
 app.post('/api/auth/login', authLimiter, async (req, res) => {
-  const schema = z.object({ email: z.string().email(), password: z.string().min(8) });
+  const schema = z.object({
+    email: z.string().email(),
+    password: z.string().min(8),
+    /** どのログイン画面から来たか。省略時は役割を問わない（後方互換） */
+    portal: z.enum(['user', 'staff', 'admin']).optional(),
+  });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: parsed.error.flatten() });
@@ -121,6 +132,14 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
   const ok = await bcrypt.compare(parsed.data.password, user.passwordHash);
   if (!ok) {
     res.status(401).json({ message: 'Invalid credentials' });
+    return;
+  }
+
+  // 利用者・店員・管理者はそれぞれ専用のログイン画面から入る。
+  // パスワードが正しいときだけ判定するので、役割の有無を第三者に漏らさない。
+  const portal = parsed.data.portal;
+  if (portal && !PORTAL_ROLES[portal].includes(user.role)) {
+    res.status(403).json({ message: 'Wrong login page', role: user.role });
     return;
   }
 
