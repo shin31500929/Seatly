@@ -94,9 +94,14 @@ User 1---* Notification
 - `POST /api/sessions/:id/end`
 - `POST /api/staff/sessions/:id/force-end`
 - `GET /api/staff/dashboard`
+- `GET /api/staff/stores/:storeId/entry-qr`（店頭QR用トークン発行、STAFF/ADMIN）
 - `GET /api/stamps/me`
 - `GET /api/history/me`
 - `GET /api/notifications/me`
+
+### 入店QRトークン
+- 形式: `store:<storeId>:<HMAC-SHA256署名>`（`ENTRY_QR_SECRET` で署名）
+- 利用開始時、署名と `storeId` の一致を検証。別店舗のトークンや署名なしの `store:` は拒否。
 
 ## 10. 権限設計
 - USER: 自席利用操作、履歴/スタンプ閲覧
@@ -145,6 +150,7 @@ Session: ACTIVE <-> AWAY -> ENDED/FORCE_ENDED
 - GitHub Flow
 - `main` から `feature/*` を切ってPR
 - CI通過後に `main` へマージ
+- CI: `.github/workflows/ci.yml`（backend: 型チェック+テスト / frontend: lint+ビルド）
 
 ## 18. コミット単位
 1. scaffold(frontend/backend)

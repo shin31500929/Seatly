@@ -8,7 +8,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from './lib/prisma.js';
 import { requireAuth, requireRole, signJwt } from './auth.js';
-import { verifyEntry } from './entryAuth.js';
+import { createStoreQrToken, verifyEntry } from './entryAuth.js';
 import { getSocket } from './socket.js';
 import { seatColor } from './domain/sessionRules.js';
 import { config } from './config.js';
@@ -129,7 +129,9 @@ app.post('/api/sessions/start', requireAuth, async (req, res) => {
     return;
   }
 
-  const validEntry = await verifyEntry(parsed.data.entryMethod, parsed.data.entryToken);
+  const validEntry = await verifyEntry(parsed.data.entryMethod, parsed.data.entryToken, {
+    storeId: parsed.data.storeId,
+  });
   if (!validEntry) {
     res.status(403).json({ message: 'Entry authentication failed' });
     return;
@@ -297,6 +299,16 @@ app.get('/api/staff/dashboard', requireAuth, requireRole(Role.STAFF, Role.ADMIN)
     vacantSeats: vacant,
     overtimeUsers: overdue,
   });
+});
+
+app.get('/api/staff/stores/:storeId/entry-qr', requireAuth, requireRole(Role.STAFF, Role.ADMIN), async (req, res) => {
+  const storeId = String(req.params.storeId);
+  const store = await prisma.store.findUnique({ where: { id: storeId } });
+  if (!store) {
+    res.status(404).json({ message: 'Store not found' });
+    return;
+  }
+  res.json({ storeId: store.id, token: createStoreQrToken(store.id) });
 });
 
 app.get('/api/stamps/me', requireAuth, async (req, res) => {
