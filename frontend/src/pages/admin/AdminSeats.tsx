@@ -6,7 +6,7 @@ import { SEAT_STATE_LABEL, SEAT_TYPE_LABEL } from '../../types';
 import { SeatMap } from '../SeatMap';
 import { StorePicker } from '../staff/StorePicker';
 
-const STORE_KEY = 'tullys.staffStore';
+const STORE_KEY = 'seatly.staffStore';
 const NEW_ID = '__new__';
 const STEP = 10;
 const SEAT_SIZE = 44;

@@ -13,7 +13,7 @@ function App() {
   return (
     <main>
       <header className="app-header">
-        <h1>タリーズ座席管理</h1>
+        <h1>Seatly</h1>
         {user ? (
           <button className="link" onClick={logout}>
             ログアウト

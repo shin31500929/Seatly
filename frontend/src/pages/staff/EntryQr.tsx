@@ -75,7 +75,7 @@ export function EntryQr() {
             <h2>席のご利用はこちら</h2>
             <img src={current.image} alt={`${store.name} の入店用QRコード`} className="qr-image" />
             <p>
-              <strong>店舗のWi-Fiに接続した状態で</strong>スマートフォンのカメラで読み取り、ログインしてお好きな空席をお選びください。
+              <strong>店舗のWi-Fiに接続した状態で</strong>スマートフォンのカメラで読み取り、Seatlyにログインしてお好きな空席をお選びください。
             </p>
             {current.info.entryOpenTime ? <p className="qr-hours">受付時間 {formatEntryHours(current.info)}</p> : null}
             <p className="muted small">ご利用は最大2時間、離席は30分までです。</p>

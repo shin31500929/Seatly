@@ -1,4 +1,4 @@
-const KEY = 'tullys.entry';
+const KEY = 'seatly.entry';
 
 /**
  * The in-store QR code opens the app with `?entry=<token>`. Keep the token for this

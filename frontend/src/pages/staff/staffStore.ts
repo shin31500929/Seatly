@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api';
 import type { Store } from '../../types';
 
-const KEY = 'tullys.staffStore';
+const KEY = 'seatly.staffStore';
 
 /** Loads the store list and remembers which store this staff device is looking after. */
 export function useStaffStore() {
