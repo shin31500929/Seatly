@@ -22,3 +22,18 @@ describe('session rules', () => {
     expect(detectAwayNotice(new Date('2026-01-01T11:30:00Z'), now)).toBe('away_end');
   });
 });
+
+describe('resolveDatabaseUrl', async () => {
+  const { resolveDatabaseUrl } = await import('../lib/prisma.js');
+
+  it('limits SQLite to one connection', () => {
+    expect(resolveDatabaseUrl('file:./dev.db')).toBe('file:./dev.db?connection_limit=1');
+    expect(resolveDatabaseUrl('file:./dev.db?socket_timeout=10')).toBe('file:./dev.db?socket_timeout=10&connection_limit=1');
+  });
+
+  it('leaves explicit settings and other databases alone', () => {
+    expect(resolveDatabaseUrl('file:./dev.db?connection_limit=3')).toBe('file:./dev.db?connection_limit=3');
+    expect(resolveDatabaseUrl('postgresql://u:p@db/app')).toBe('postgresql://u:p@db/app');
+    expect(resolveDatabaseUrl(undefined)).toBeUndefined();
+  });
+});

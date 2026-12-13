@@ -7,3 +7,5 @@ backend/prisma/prisma/dev.db-journal
 frontend/node_modules
 frontend/dist
 .env
+backend/prisma/test.db
+backend/prisma/test.db-journal

@@ -10,8 +10,9 @@ import { prisma } from './lib/prisma.js';
 import { requireAuth, requireRole, signJwt } from './auth.js';
 import { createStoreQrToken, verifyEntry } from './entryAuth.js';
 import { getSocket } from './socket.js';
-import { seatColor } from './domain/sessionRules.js';
 import { config } from './config.js';
+import { seatColor } from './domain/sessionRules.js';
+import { expiryReason, finishSession, SessionConflictError, startSession } from './sessionService.js';
 
 const startSchema = z.object({
   storeId: z.string(),
@@ -32,7 +33,8 @@ app.use(
   }),
 );
 app.use(express.json({ limit: '200kb' }));
-app.use(morgan('dev'));
+// テスト実行中はリクエストログを出さない（意図的な 409 などがエラーに見えるため）
+if (process.env.NODE_ENV !== 'test') app.use(morgan('dev'));
 app.use(
   rateLimit({
     windowMs: 15 * 60 * 1000,
@@ -124,10 +126,6 @@ app.post('/api/sessions/start', requireAuth, async (req, res) => {
     res.status(404).json({ message: 'Seat not found' });
     return;
   }
-  if (seat.state !== SeatState.VACANT) {
-    res.status(409).json({ message: 'Seat not vacant' });
-    return;
-  }
 
   const validEntry = await verifyEntry(parsed.data.entryMethod, parsed.data.entryToken, {
     storeId: parsed.data.storeId,
@@ -137,35 +135,24 @@ app.post('/api/sessions/start', requireAuth, async (req, res) => {
     return;
   }
 
-  const activeSession = await prisma.session.findFirst({
-    where: {
+  // 空席チェックと席の確保はトランザクション内で原子的に行う（二重利用防止）
+  try {
+    const session = await startSession({
       userId: req.authUser!.id,
-      state: { in: [SessionState.ACTIVE, SessionState.AWAY] },
-    },
-  });
-  if (activeSession) {
-    res.status(409).json({ message: 'Already using a seat' });
-    return;
-  }
-
-  const session = await prisma.$transaction(async (tx) => {
-    await tx.seat.update({ where: { id: seat.id }, data: { state: SeatState.IN_USE } });
-    return tx.session.create({
-      data: {
-        userId: req.authUser!.id,
-        seatId: seat.id,
-        storeId: parsed.data.storeId,
-        peopleCount: parsed.data.peopleCount,
-        gender: parsed.data.gender,
-        entryMethod: parsed.data.entryMethod,
-      },
-      include: { seat: true },
+      storeId: parsed.data.storeId,
+      seatId: seat.id,
+      peopleCount: parsed.data.peopleCount,
+      gender: parsed.data.gender,
+      entryMethod: parsed.data.entryMethod,
     });
-  });
-
-  getSocket().emit('seat:updated', { seatId: seat.id, state: SeatState.IN_USE });
-  getSocket().emit('session:started', { sessionId: session.id, seatId: session.seatId });
-  res.status(201).json(session);
+    res.status(201).json(session);
+  } catch (error) {
+    if (error instanceof SessionConflictError) {
+      res.status(409).json({ message: error.message });
+      return;
+    }
+    throw error;
+  }
 });
 
 app.post('/api/sessions/:sessionId/leave', requireAuth, async (req, res) => {
@@ -177,12 +164,18 @@ app.post('/api/sessions/:sessionId/leave', requireAuth, async (req, res) => {
   }
 
   const updated = await prisma.$transaction(async (tx) => {
-    await tx.seat.update({ where: { id: session.seatId }, data: { state: SeatState.AWAY } });
-    return tx.session.update({
-      where: { id: session.id },
+    const changed = await tx.session.updateMany({
+      where: { id: session.id, state: SessionState.ACTIVE },
       data: { state: SessionState.AWAY, awayStartedAt: new Date() },
     });
+    if (changed.count !== 1) return null;
+    await tx.seat.update({ where: { id: session.seatId }, data: { state: SeatState.AWAY } });
+    return tx.session.findUniqueOrThrow({ where: { id: session.id } });
   });
+  if (!updated) {
+    res.status(409).json({ message: 'Session is no longer active' });
+    return;
+  }
 
   getSocket().emit('seat:updated', { seatId: session.seatId, state: SeatState.AWAY });
   getSocket().emit('session:away-started', { sessionId: session.id });
@@ -197,61 +190,32 @@ app.post('/api/sessions/:sessionId/return', requireAuth, async (req, res) => {
     return;
   }
 
+  // 定期処理より先に復帰操作が届いても、上限を過ぎていれば復帰させず席を解放する
+  const expired = expiryReason(session, new Date());
+  if (expired) {
+    await finishSession(session.id, expired);
+    res.status(409).json({ message: 'Time limit exceeded; seat was released', reason: expired });
+    return;
+  }
+
   const updated = await prisma.$transaction(async (tx) => {
-    await tx.seat.update({ where: { id: session.seatId }, data: { state: SeatState.IN_USE } });
-    return tx.session.update({
-      where: { id: session.id },
+    const changed = await tx.session.updateMany({
+      where: { id: session.id, state: SessionState.AWAY },
       data: { state: SessionState.ACTIVE, awayStartedAt: null },
     });
+    if (changed.count !== 1) return null;
+    await tx.seat.update({ where: { id: session.seatId }, data: { state: SeatState.IN_USE } });
+    return tx.session.findUniqueOrThrow({ where: { id: session.id } });
   });
+  if (!updated) {
+    res.status(409).json({ message: 'Session is no longer away' });
+    return;
+  }
 
   getSocket().emit('seat:updated', { seatId: session.seatId, state: SeatState.IN_USE });
   getSocket().emit('session:away-ended', { sessionId: session.id });
   res.json(updated);
 });
-
-async function finishSession(sessionId: string, forced: boolean) {
-  const session = await prisma.session.findUnique({
-    where: { id: sessionId },
-    include: { seat: true, store: true },
-  });
-  if (!session || (session.state !== SessionState.ACTIVE && session.state !== SessionState.AWAY)) return null;
-
-  const allStamps = await prisma.stampDesign.findMany({ where: { isActive: true } });
-  const lottery = allStamps.flatMap((stamp) => Array.from({ length: stamp.weight }, () => stamp));
-  const selected = lottery[Math.floor(Math.random() * lottery.length)] ?? allStamps[0];
-
-  const ended = await prisma.$transaction(async (tx) => {
-    await tx.seat.update({ where: { id: session.seatId }, data: { state: SeatState.VACANT } });
-    const updated = await tx.session.update({
-      where: { id: session.id },
-      data: {
-        state: forced ? SessionState.FORCE_ENDED : SessionState.ENDED,
-        endedAt: new Date(),
-      },
-    });
-    await tx.usageHistory.create({
-      data: {
-        userId: session.userId,
-        sessionId: session.id,
-        seatCode: session.seat.code,
-        storeName: session.store.name,
-        startedAt: session.startedAt,
-        endedAt: updated.endedAt!,
-        forced,
-      },
-    });
-    if (selected) {
-      await tx.stampAcquisition.create({ data: { userId: session.userId, stampId: selected.id } });
-    }
-    return updated;
-  });
-
-  getSocket().emit('seat:updated', { seatId: session.seatId, state: SeatState.VACANT });
-  getSocket().emit(forced ? 'session:force-ended' : 'session:ended', { sessionId: session.id });
-
-  return { session: ended, stamp: selected ?? null };
-}
 
 app.post('/api/sessions/:sessionId/end', requireAuth, async (req, res) => {
   const sessionId = String(req.params.sessionId);
@@ -260,7 +224,7 @@ app.post('/api/sessions/:sessionId/end', requireAuth, async (req, res) => {
     res.status(404).json({ message: 'Session not found' });
     return;
   }
-  const result = await finishSession(session.id, false);
+  const result = await finishSession(session.id, 'user');
   if (!result) {
     res.status(409).json({ message: 'Session already ended' });
     return;
@@ -269,7 +233,7 @@ app.post('/api/sessions/:sessionId/end', requireAuth, async (req, res) => {
 });
 
 app.post('/api/staff/sessions/:sessionId/force-end', requireAuth, requireRole(Role.STAFF, Role.ADMIN), async (req, res) => {
-  const result = await finishSession(String(req.params.sessionId), true);
+  const result = await finishSession(String(req.params.sessionId), 'staff');
   if (!result) {
     res.status(404).json({ message: 'Session not found' });
     return;
@@ -284,7 +248,7 @@ app.get('/api/staff/dashboard', requireAuth, requireRole(Role.STAFF, Role.ADMIN)
   });
 
   const now = Date.now();
-  const overdue = sessions.filter((s) => now - s.startedAt.getTime() > 120 * 60 * 1000).length;
+  const overdue = sessions.filter((s) => now - s.startedAt.getTime() > config.usageLimitMinutes * 60 * 1000).length;
   const awayCount = sessions.filter((s) => s.state === SessionState.AWAY).length;
   const active = sessions.filter((s) => s.state === SessionState.ACTIVE).length;
 

@@ -5,7 +5,8 @@ import type { SeatState } from './types';
 
 export type SeatSocketHandlers = {
   onSeatUpdated?: (seatId: string, state: SeatState) => void;
-  onSessionEvent?: (event: string, sessionId: string) => void;
+  /** reason is set on session:force-ended: 'staff', 'usage_limit' (2h) or 'away_limit' (30min away). */
+  onSessionEvent?: (event: string, sessionId: string, reason?: string) => void;
   onReconnect?: () => void;
   onConnectionChange?: (connected: boolean) => void;
 };
@@ -39,7 +40,9 @@ export function useSeatSocket(handlers: SeatSocketHandlers, enabled = true): voi
     socket.on('disconnect', () => ref.current.onConnectionChange?.(false));
     socket.on('seat:updated', (p: { seatId: string; state: SeatState }) => ref.current.onSeatUpdated?.(p.seatId, p.state));
     for (const event of SESSION_EVENTS) {
-      socket.on(event, (p: { sessionId: string }) => ref.current.onSessionEvent?.(event, p.sessionId));
+      socket.on(event, (p: { sessionId: string; reason?: string }) =>
+        ref.current.onSessionEvent?.(event, p.sessionId, p.reason),
+      );
     }
 
     return () => {
