@@ -33,7 +33,8 @@ app.use(
   }),
 );
 app.use(express.json({ limit: '200kb' }));
-app.use(morgan('dev'));
+// テスト実行中はリクエストログを出さない（意図的な 409 などがエラーに見えるため）
+if (process.env.NODE_ENV !== 'test') app.use(morgan('dev'));
 app.use(
   rateLimit({
     windowMs: 15 * 60 * 1000,
