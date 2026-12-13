@@ -59,6 +59,9 @@ const ERROR_MESSAGES: Record<string, string> = {
   'Seat not found': '席が見つかりません。',
   'Session not found': '利用情報が見つかりません。画面を更新してください。',
   'Session already ended': 'この利用はすでに終了しています。',
+  'Time limit exceeded; seat was released': '離席時間（30分）を過ぎたため、お席は解放されました。',
+  'Session is no longer active': 'この利用はすでに終了しています。画面を更新してください。',
+  'Session is no longer away': 'この利用はすでに終了しています。画面を更新してください。',
 };
 
 function translateError(status: number, raw: string): string {

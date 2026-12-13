@@ -60,9 +60,9 @@ export function Home() {
     onSeatUpdated: (seatId, state) => {
       setSeats((prev) => prev.map((s) => (s.id === seatId ? { ...s, state } : s)));
     },
-    onSessionEvent: (event, sessionId) => {
+    onSessionEvent: (event, sessionId, reason) => {
       if (session && sessionId === session.id && event === 'session:force-ended') {
-        setNotice('店員によりお席が解放されました。ご利用ありがとうございました。');
+        setNotice(forceEndedNotice(reason));
         void loadCurrent();
       }
     },
@@ -228,4 +228,10 @@ function StampAward({ stamp, onClose }: { stamp: StampDesign | null; onClose: ()
       </div>
     </div>
   );
+}
+
+function forceEndedNotice(reason?: string): string {
+  if (reason === 'usage_limit') return 'ご利用時間（2時間）が終了したため、お席を解放しました。ご利用ありがとうございました。';
+  if (reason === 'away_limit') return '離席時間（30分）を過ぎたため、お席を解放しました。ご利用ありがとうございました。';
+  return '店員によりお席が解放されました。ご利用ありがとうございました。';
 }

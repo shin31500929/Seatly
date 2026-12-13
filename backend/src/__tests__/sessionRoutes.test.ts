@@ -1,0 +1,64 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import request from 'supertest';
+import { Role, SeatState, SeatType, SessionState } from '@prisma/client';
+
+vi.mock('../socket.js', () => ({ getSocket: () => ({ emit: vi.fn() }) }));
+
+const { prisma } = await import('../lib/prisma.js');
+const { app } = await import('../app.js');
+const { signJwt } = await import('../auth.js');
+
+async function setup() {
+  await prisma.notification.deleteMany();
+  await prisma.stampAcquisition.deleteMany();
+  await prisma.usageHistory.deleteMany();
+  await prisma.session.deleteMany();
+  await prisma.seat.deleteMany();
+  await prisma.store.deleteMany();
+  await prisma.user.deleteMany();
+  await prisma.stampDesign.deleteMany();
+
+  const store = await prisma.store.create({ data: { name: 'テスト店', layoutJson: '{}' } });
+  const seat = await prisma.seat.create({ data: { storeId: store.id, code: 'A1', type: SeatType.COUNTER, x: 0, y: 0 } });
+  const users = await Promise.all(
+    ['r1', 'r2'].map((n) => prisma.user.create({ data: { email: `${n}@test.local`, passwordHash: 'x', name: n } })),
+  );
+  const tokens = users.map((u) => signJwt({ id: u.id, role: Role.USER, email: u.email, name: u.name }));
+  const body = { storeId: store.id, seatId: seat.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: 'store:x' };
+  return { seat, tokens, body };
+}
+
+let ctx: Awaited<ReturnType<typeof setup>>;
+beforeEach(async () => {
+  ctx = await setup();
+});
+
+describe('session routes', () => {
+  it('answers 201 to one and 409 to the other when two users start on the same seat at once', async () => {
+    const statuses = await Promise.all(
+      ctx.tokens.map((t) => request(app).post('/api/sessions/start').set('Authorization', `Bearer ${t}`).send(ctx.body)),
+    ).then((rs) => rs.map((r) => r.status).sort());
+    expect(statuses).toEqual([201, 409]);
+  });
+
+  it('refuses to return from away after 30 minutes and frees the seat', async () => {
+    const started = await request(app).post('/api/sessions/start').set('Authorization', `Bearer ${ctx.tokens[0]}`).send(ctx.body);
+    const id = started.body.id as string;
+    await request(app).post(`/api/sessions/${id}/leave`).set('Authorization', `Bearer ${ctx.tokens[0]}`).expect(200);
+    await prisma.session.update({ where: { id }, data: { awayStartedAt: new Date(Date.now() - 31 * 60_000) } });
+
+    const res = await request(app).post(`/api/sessions/${id}/return`).set('Authorization', `Bearer ${ctx.tokens[0]}`);
+    expect(res.status).toBe(409);
+    expect(res.body.reason).toBe('away_limit');
+    expect((await prisma.session.findUniqueOrThrow({ where: { id } })).state).toBe(SessionState.FORCE_ENDED);
+    expect((await prisma.seat.findUniqueOrThrow({ where: { id: ctx.seat.id } })).state).toBe(SeatState.VACANT);
+  });
+
+  it('still allows returning within 30 minutes', async () => {
+    const started = await request(app).post('/api/sessions/start').set('Authorization', `Bearer ${ctx.tokens[0]}`).send(ctx.body);
+    const id = started.body.id as string;
+    await request(app).post(`/api/sessions/${id}/leave`).set('Authorization', `Bearer ${ctx.tokens[0]}`).expect(200);
+    await request(app).post(`/api/sessions/${id}/return`).set('Authorization', `Bearer ${ctx.tokens[0]}`).expect(200);
+    expect((await prisma.seat.findUniqueOrThrow({ where: { id: ctx.seat.id } })).state).toBe(SeatState.IN_USE);
+  });
+});
