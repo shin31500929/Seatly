@@ -20,6 +20,7 @@ import {
 import { getSocket } from './socket.js';
 import { config } from './config.js';
 import { seatColor } from './domain/sessionRules.js';
+import { adminRouter } from './adminRoutes.js';
 import { expiryReason, finishSession, SessionConflictError, startSession } from './sessionService.js';
 
 const startSchema = z.object({
@@ -63,7 +64,47 @@ app.get('/health', (_req, res) => {
   res.json({ ok: true });
 });
 
-app.post('/api/auth/login', async (req, res) => {
+// ログイン・新規登録はパスワード総当たりや大量登録を防ぐため、全体より厳しく制限する
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => process.env.NODE_ENV === 'test',
+});
+
+const registerSchema = z.object({
+  name: z.string().trim().min(1).max(40),
+  email: z.string().trim().toLowerCase().email().max(254),
+  // bcrypt は72バイトを超える部分を無視するため上限を設ける
+  password: z.string().min(8).max(72),
+});
+
+/** 利用者の新規登録。作成されるのは常に一般利用者（店員・管理者は管理者コンソールで作成）。 */
+app.post('/api/auth/register', authLimiter, async (req, res) => {
+  const parsed = registerSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: 'Invalid registration', issues: parsed.error.issues.map((i) => i.path.join('.')) });
+    return;
+  }
+  const exists = await prisma.user.findUnique({ where: { email: parsed.data.email } });
+  if (exists) {
+    res.status(409).json({ message: 'Email already registered' });
+    return;
+  }
+  const user = await prisma.user.create({
+    data: {
+      email: parsed.data.email,
+      name: parsed.data.name,
+      passwordHash: await bcrypt.hash(parsed.data.password, 10),
+      role: Role.USER,
+    },
+  });
+  const token = signJwt({ id: user.id, role: user.role, email: user.email, name: user.name });
+  res.status(201).json({ token, role: user.role, name: user.name });
+});
+
+app.post('/api/auth/login', authLimiter, async (req, res) => {
   const schema = z.object({ email: z.string().email(), password: z.string().min(8) });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
@@ -71,7 +112,7 @@ app.post('/api/auth/login', async (req, res) => {
     return;
   }
 
-  const user = await prisma.user.findUnique({ where: { email: parsed.data.email } });
+  const user = await prisma.user.findUnique({ where: { email: parsed.data.email.trim().toLowerCase() } });
   if (!user) {
     res.status(401).json({ message: 'Invalid credentials' });
     return;
@@ -389,6 +430,8 @@ app.put('/api/admin/stores/:storeId/entry-settings', requireAuth, requireRole(Ro
   });
   res.json({ storeId: store.id, ...entrySettingsPayload(store, req.ip) });
 });
+
+app.use('/api/admin', requireAuth, requireRole(Role.ADMIN), adminRouter);
 
 app.get('/api/stamps/me', requireAuth, async (req, res) => {
   const stamps = await prisma.stampAcquisition.findMany({

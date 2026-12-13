@@ -1,0 +1,218 @@
+import { Router } from 'express';
+import { Prisma, Role, SeatState, SeatType } from '@prisma/client';
+import bcrypt from 'bcryptjs';
+import { z } from 'zod';
+import { prisma } from './lib/prisma.js';
+import { getSocket } from './socket.js';
+
+/**
+ * 管理者コンソール用 API（/api/admin 配下、ADMIN のみ。認証・権限は app.ts で付与）。
+ * - 店舗: 追加・名前変更・削除（席が残っている店舗は削除不可）
+ * - 座席: 追加・編集・削除（利用中/離席中の席は削除不可）
+ * - アカウント: 一覧・作成・名前/権限/パスワード変更
+ */
+export const adminRouter = Router();
+
+const DEFAULT_LAYOUT = JSON.stringify({ width: 360, height: 640 });
+
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
+}
+
+function invalid(res: import('express').Response, error: z.ZodError) {
+  res.status(400).json({ message: 'Invalid input', issues: error.issues.map((i) => `${i.path.join('.')}: ${i.message}`) });
+}
+
+/** 座席の配置が変わったことを各画面に知らせる（座席マップを読み直してもらう）。 */
+function emitLayoutChanged(storeId: string) {
+  getSocket().emit('store:layout-changed', { storeId });
+}
+
+// ---- 店舗 ----
+
+const storeSchema = z.object({ name: z.string().trim().min(1).max(40) });
+
+adminRouter.post('/stores', async (req, res) => {
+  const parsed = storeSchema.safeParse(req.body);
+  if (!parsed.success) return invalid(res, parsed.error);
+  const store = await prisma.store.create({ data: { name: parsed.data.name, layoutJson: DEFAULT_LAYOUT } });
+  res.status(201).json({ id: store.id, name: store.name });
+});
+
+adminRouter.patch('/stores/:storeId', async (req, res) => {
+  const parsed = storeSchema.safeParse(req.body);
+  if (!parsed.success) return invalid(res, parsed.error);
+  const storeId = String(req.params.storeId);
+  const updated = await prisma.store.updateMany({ where: { id: storeId }, data: { name: parsed.data.name } });
+  if (updated.count !== 1) {
+    res.status(404).json({ message: 'Store not found' });
+    return;
+  }
+  res.json({ id: storeId, name: parsed.data.name });
+});
+
+adminRouter.delete('/stores/:storeId', async (req, res) => {
+  const storeId = String(req.params.storeId);
+  const store = await prisma.store.findUnique({ where: { id: storeId }, include: { _count: { select: { seats: true } } } });
+  if (!store) {
+    res.status(404).json({ message: 'Store not found' });
+    return;
+  }
+  if (store._count.seats > 0) {
+    res.status(409).json({ message: 'Store has seats' });
+    return;
+  }
+  await prisma.store.delete({ where: { id: storeId } });
+  res.status(204).end();
+});
+
+// ---- 座席 ----
+
+const seatSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9-]{1,10}$/, '英数字とハイフン10文字まで'),
+  type: z.nativeEnum(SeatType),
+  x: z.number().int().min(0).max(2000),
+  y: z.number().int().min(0).max(2000),
+});
+
+adminRouter.post('/stores/:storeId/seats', async (req, res) => {
+  const parsed = seatSchema.safeParse(req.body);
+  if (!parsed.success) return invalid(res, parsed.error);
+  const storeId = String(req.params.storeId);
+  const store = await prisma.store.findUnique({ where: { id: storeId } });
+  if (!store) {
+    res.status(404).json({ message: 'Store not found' });
+    return;
+  }
+  try {
+    const seat = await prisma.seat.create({ data: { storeId, ...parsed.data } });
+    emitLayoutChanged(storeId);
+    res.status(201).json(seat);
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      res.status(409).json({ message: 'Seat code already exists' });
+      return;
+    }
+    throw error;
+  }
+});
+
+adminRouter.patch('/seats/:seatId', async (req, res) => {
+  const parsed = seatSchema.partial().safeParse(req.body);
+  if (!parsed.success) return invalid(res, parsed.error);
+  const seatId = String(req.params.seatId);
+  const seat = await prisma.seat.findUnique({ where: { id: seatId } });
+  if (!seat) {
+    res.status(404).json({ message: 'Seat not found' });
+    return;
+  }
+  try {
+    // 利用中の席でも席番号・種類・位置は変えられる（利用状態には触れない）
+    const updated = await prisma.seat.update({ where: { id: seatId }, data: parsed.data });
+    emitLayoutChanged(seat.storeId);
+    res.json(updated);
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      res.status(409).json({ message: 'Seat code already exists' });
+      return;
+    }
+    throw error;
+  }
+});
+
+adminRouter.delete('/seats/:seatId', async (req, res) => {
+  const seatId = String(req.params.seatId);
+  const seat = await prisma.seat.findUnique({ where: { id: seatId } });
+  if (!seat) {
+    res.status(404).json({ message: 'Seat not found' });
+    return;
+  }
+  // 空席のときだけ削除する。条件付き DELETE なので、同時に利用開始されても利用中の席は消えない。
+  // 過去のセッションは席と一緒に消えるが、利用履歴は席番号・店舗名をコピーして持つので残る。
+  const deleted = await prisma.seat.deleteMany({ where: { id: seatId, state: SeatState.VACANT } });
+  if (deleted.count !== 1) {
+    res.status(409).json({ message: 'Seat is in use' });
+    return;
+  }
+  emitLayoutChanged(seat.storeId);
+  res.status(204).end();
+});
+
+// ---- アカウント ----
+
+const userSelect = { id: true, email: true, name: true, role: true, createdAt: true } as const;
+
+adminRouter.get('/users', async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  const role = typeof req.query.role === 'string' && req.query.role in Role ? (req.query.role as Role) : undefined;
+  const users = await prisma.user.findMany({
+    where: {
+      ...(role ? { role } : {}),
+      ...(q ? { OR: [{ email: { contains: q } }, { name: { contains: q } }] } : {}),
+    },
+    select: userSelect,
+    // 管理者→店員→利用者の順（enum名の辞書順と一致）、その中は新しい順
+    orderBy: [{ role: 'asc' }, { createdAt: 'desc' }],
+    take: 100,
+  });
+  res.json(users);
+});
+
+const password = z.string().min(8).max(72);
+const createUserSchema = z.object({
+  name: z.string().trim().min(1).max(40),
+  email: z.string().trim().toLowerCase().email().max(254),
+  password,
+  role: z.nativeEnum(Role),
+});
+
+adminRouter.post('/users', async (req, res) => {
+  const parsed = createUserSchema.safeParse(req.body);
+  if (!parsed.success) return invalid(res, parsed.error);
+  const { password: plain, ...data } = parsed.data;
+  try {
+    const user = await prisma.user.create({
+      data: { ...data, passwordHash: await bcrypt.hash(plain, 10) },
+      select: userSelect,
+    });
+    res.status(201).json(user);
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      res.status(409).json({ message: 'Email already registered' });
+      return;
+    }
+    throw error;
+  }
+});
+
+const updateUserSchema = z.object({
+  name: z.string().trim().min(1).max(40).optional(),
+  role: z.nativeEnum(Role).optional(),
+  password: password.optional(),
+});
+
+adminRouter.patch('/users/:userId', async (req, res) => {
+  const parsed = updateUserSchema.safeParse(req.body);
+  if (!parsed.success) return invalid(res, parsed.error);
+  const userId = String(req.params.userId);
+  // 自分の権限は変えられない（管理者が誰もいなくなるのを防ぐ）
+  if (userId === req.authUser!.id && parsed.data.role && parsed.data.role !== Role.ADMIN) {
+    res.status(400).json({ message: 'Cannot change your own role' });
+    return;
+  }
+  const exists = await prisma.user.findUnique({ where: { id: userId } });
+  if (!exists) {
+    res.status(404).json({ message: 'User not found' });
+    return;
+  }
+  const { password: plain, ...data } = parsed.data;
+  const user = await prisma.user.update({
+    where: { id: userId },
+    data: { ...data, ...(plain ? { passwordHash: await bcrypt.hash(plain, 10) } : {}) },
+    select: userSelect,
+  });
+  res.json(user);
+});

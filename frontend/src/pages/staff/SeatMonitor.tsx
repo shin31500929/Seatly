@@ -52,6 +52,9 @@ export function SeatMonitor() {
     },
     onSessionEvent: scheduleLoad,
     onReconnect: scheduleLoad,
+    onLayoutChanged: (changed) => {
+      if (changed === storeId) scheduleLoad();
+    },
     onConnectionChange: setConnected,
   });
 

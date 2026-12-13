@@ -10,7 +10,7 @@
 - Socket.IOでリアルタイム更新。
 
 ## 2. 機能一覧
-- 認証: JWTログイン
+- 認証: JWTログイン、利用者の新規登録（名前・メール・パスワード）
 - 入店認証: 店内QR（店舗Wi-Fiの接続元IPと受付時間で制限）
 - 座席管理: 店舗別レイアウト、座席選択、状態更新
 - セッション管理: 利用開始/離席/復帰/終了/強制解放
@@ -18,6 +18,7 @@
 - スタンプ: レア度付きランダム付与、重複可、取得履歴
 - 履歴: 利用履歴保存/参照
 - 店員ダッシュボード: 混雑率、離席数、超過数
+- 管理者コンソール: 店舗の追加・名前変更・削除、座席の追加・編集・削除、店員/管理者アカウントの作成・権限変更・パスワード再設定
 
 ## 3. 非機能要件
 - 保守性: Frontend/Backend分離、Prisma採用
@@ -84,6 +85,7 @@ User 1---* Notification
 - `Notification(userId, kind, message)`
 
 ## 9. API設計
+- `POST /api/auth/register`（利用者の新規登録。作成されるのは常に一般利用者）
 - `POST /api/auth/login`
 - `GET /api/stores`
 - `GET /api/stores/:storeId/seats`
@@ -97,6 +99,11 @@ User 1---* Notification
 - `GET /api/staff/stores/:storeId/seats`（席ごとの利用中セッション・利用者名・制限時間、STAFF/ADMIN）
 - `GET /api/staff/stores/:storeId/entry-qr`（店頭QR用トークン・受付時間・店舗Wi-Fi設定・この端末の接続元IP、STAFF/ADMIN）
 - `PUT /api/admin/stores/:storeId/entry-settings`（受付時間・店舗Wi-Fiの変更、ADMIN）
+- 管理者コンソール（すべて ADMIN）
+  - `POST /api/admin/stores` / `PATCH /api/admin/stores/:storeId` / `DELETE /api/admin/stores/:storeId`（席が残っている店舗は削除不可）
+  - `POST /api/admin/stores/:storeId/seats` / `PATCH /api/admin/seats/:seatId` / `DELETE /api/admin/seats/:seatId`（削除は空席のときだけ。席を消しても利用履歴は残る）
+  - `GET /api/admin/users?q=&role=` / `POST /api/admin/users` / `PATCH /api/admin/users/:userId`（名前・権限・パスワード。自分の権限は変更不可）
+  - 座席を変更すると Socket.IO で `store:layout-changed` を送り、利用者・店員の座席マップが読み直される
 - `GET /api/stamps/me`
 - `GET /api/history/me`
 - `GET /api/notifications/me`
@@ -119,12 +126,14 @@ User 1---* Notification
 ## 10. 権限設計
 - USER: 自席利用操作、履歴/スタンプ閲覧
 - STAFF: ダッシュボード、強制解放
-- ADMIN: STAFF権限 + 店舗/座席/店員管理（拡張予定）
+- ADMIN: STAFF権限 + 店舗/座席/アカウント管理
+- 権限は毎回DBの現在の値で判定する（管理者が店員の権限を外すと、ログイン中でも即座に店員画面のAPIが使えなくなる）
+- 店員・管理者アカウントは管理者コンソールで作成する（新規登録からは作れない）
 
 ## 11. 画面一覧
-- 利用者: ホーム、スタンプ、履歴
+- 利用者: ログイン/新規登録、ホーム、スタンプ、履歴
 - 店員: 座席モニター（リアルタイム座席マップ・残り時間・強制解放）、入店QR表示（印刷可）
-- 管理者: 管理コンソール
+- 管理者: 管理者コンソール（店舗・座席の配置編集、アカウント管理）
 
 ## 12. 画面遷移図
 ```text

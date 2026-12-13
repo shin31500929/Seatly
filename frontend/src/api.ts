@@ -67,7 +67,14 @@ const ERROR_MESSAGES: Record<string, string> = {
   'Session is no longer active': 'この利用はすでに終了しています。画面を更新してください。',
   'Session is no longer away': 'この利用はすでに終了しています。画面を更新してください。',
   'Store not found': '店舗が見つかりません。',
-  Forbidden: 'この操作には店員アカウントが必要です。',
+  'Email already registered': 'このメールアドレスはすでに登録されています。ログインしてください。',
+  'Invalid registration': '入力内容を確認してください（パスワードは8文字以上）。',
+  'Seat code already exists': 'この席番号はすでに使われています。',
+  'Seat is in use': '利用中・離席中の席は削除できません。空席になってから削除してください。',
+  'Store has seats': '席が登録されている店舗は削除できません。先に席をすべて削除してください。',
+  'Cannot change your own role': '自分自身の権限は変更できません。',
+  'User not found': 'アカウントが見つかりません。',
+  Forbidden: 'この操作を行う権限がありません。',
 };
 
 function translateError(status: number, raw: string): string {

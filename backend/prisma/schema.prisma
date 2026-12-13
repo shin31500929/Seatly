@@ -117,7 +117,8 @@ model Session {
 model UsageHistory {
   id         String   @id @default(cuid())
   userId     String
-  sessionId  String   @unique
+  /// 座席の削除で元のセッションが消えても履歴は残す（席番号・店舗名はコピーして保持）
+  sessionId  String?  @unique
   seatCode   String
   storeName  String
   startedAt  DateTime
@@ -125,7 +126,7 @@ model UsageHistory {
   forced     Boolean  @default(false)
   createdAt  DateTime @default(now())
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  session    Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  session    Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
 }
 
 model StampDesign {
