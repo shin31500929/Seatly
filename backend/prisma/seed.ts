@@ -1,5 +1,6 @@
 import { PrismaClient, Rarity, Role, SeatType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
+import { createStoreQrToken } from '../src/entryAuth.js';
 
 const prisma = new PrismaClient();
 
@@ -58,6 +59,11 @@ async function main() {
   if (!store.seats.length) {
     throw new Error('Seat seed failed');
   }
+
+  const entryToken = createStoreQrToken(store.id);
+  const frontendUrl = process.env.CORS_ORIGIN?.split(',')[0] ?? 'http://localhost:5173';
+  console.log(`入店QRトークン (${store.name}): ${entryToken}`);
+  console.log(`入店URL: ${frontendUrl}/?entry=${encodeURIComponent(entryToken)}`);
 }
 
 main().finally(() => prisma.$disconnect());
