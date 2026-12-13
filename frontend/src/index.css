@@ -740,6 +740,65 @@ select {
   image-rendering: pixelated;
 }
 
+.qr-hours {
+  font-weight: 700;
+  color: var(--brown);
+}
+
+.entry-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.entry-settings section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.entry-settings h3 {
+  font-size: 16px;
+}
+
+.entry-settings textarea {
+  font: inherit;
+  font-family: ui-monospace, monospace;
+  font-size: 14px;
+  padding: 10px 12px;
+  border: 1px solid #d9cbbf;
+  border-radius: 10px;
+  resize: vertical;
+}
+
+.entry-settings label.check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.entry-settings label.check input {
+  min-height: 0;
+  width: 20px;
+  height: 20px;
+}
+
+.time-range {
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.time-range span {
+  padding-bottom: 12px;
+}
+
+.setting-value {
+  font-weight: 700;
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+
 .qr-url {
   display: flex;
   flex-direction: column;

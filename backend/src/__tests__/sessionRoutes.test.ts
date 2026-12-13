@@ -19,14 +19,14 @@ async function setup() {
   await prisma.user.deleteMany();
   await prisma.stampDesign.deleteMany();
 
-  const store = await prisma.store.create({ data: { name: 'テスト店', layoutJson: '{}' } });
+  const store = await prisma.store.create({ data: { name: 'テスト店', layoutJson: '{}', entryNetworks: '127.0.0.1,::1' } });
   const seat = await prisma.seat.create({ data: { storeId: store.id, code: 'A1', type: SeatType.COUNTER, x: 0, y: 0 } });
   const users = await Promise.all(
     ['r1', 'r2'].map((n) => prisma.user.create({ data: { email: `${n}@test.local`, passwordHash: 'x', name: n } })),
   );
   const tokens = users.map((u) => signJwt({ id: u.id, role: Role.USER, email: u.email, name: u.name }));
   const body = { storeId: store.id, seatId: seat.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createStoreQrToken(store.id) };
-  return { seat, tokens, body };
+  return { store, seat, tokens, body };
 }
 
 let ctx: Awaited<ReturnType<typeof setup>>;
@@ -35,6 +35,42 @@ beforeEach(async () => {
 });
 
 describe('session routes', () => {
+  const start = (body: object) =>
+    request(app).post('/api/sessions/start').set('Authorization', `Bearer ${ctx.tokens[0]}`).send({ ...ctx.body, ...body });
+
+  it('rejects check-in when the client is not on the store Wi-Fi', async () => {
+    await prisma.store.update({ where: { id: ctx.store.id }, data: { entryNetworks: '203.0.113.0/24' } });
+    const res = await start({});
+    expect(res.status).toBe(403);
+    expect(res.body.message).toBe('Not on store Wi-Fi');
+  });
+
+  it('rejects check-in while the store has no Wi-Fi registered', async () => {
+    await prisma.store.update({ where: { id: ctx.store.id }, data: { entryNetworks: '' } });
+    const res = await start({});
+    expect(res.status).toBe(403);
+    expect(res.body.message).toBe('Store Wi-Fi not configured');
+  });
+
+  it('rejects check-in outside the store entry hours', async () => {
+    // 現在時刻（日本時間）の1時間後から1時間だけ受付 → 今は時間外
+    const nowJst = new Date(Date.now() + 9 * 60 * 60_000);
+    const hh = (h: number) => String((nowJst.getUTCHours() + h) % 24).padStart(2, '0') + ':00';
+    await prisma.store.update({ where: { id: ctx.store.id }, data: { entryOpenTime: hh(1), entryCloseTime: hh(2) } });
+    const res = await start({});
+    expect(res.status).toBe(403);
+    expect(res.body.message).toBe('Outside entry hours');
+    expect(res.body.openTime).toBe(hh(1));
+  });
+
+  it('rejects Wi-Fi and GPS as entry methods', async () => {
+    for (const entryMethod of ['WIFI', 'GPS']) {
+      const res = await start({ entryMethod, entryToken: 'anything' });
+      expect(res.status).toBe(403);
+      expect(res.body.message).toBe('Entry authentication failed');
+    }
+  });
+
   it('answers 201 to one and 409 to the other when two users start on the same seat at once', async () => {
     const statuses = await Promise.all(
       ctx.tokens.map((t) => request(app).post('/api/sessions/start').set('Authorization', `Bearer ${t}`).send(ctx.body)),

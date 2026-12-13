@@ -3,6 +3,8 @@ import QRCode from 'qrcode';
 import { api } from '../../api';
 import { StorePicker } from './StorePicker';
 import { useStaffStore } from './staffStore';
+import { formatEntryHours, type EntryInfo } from './entryInfo';
+import { Link } from 'react-router-dom';
 
 /**
  * Builds the URL customers open by scanning the in-store QR code (see entryToken.ts).
@@ -17,7 +19,7 @@ function entryUrl(token: string): string {
 
 export function EntryQr() {
   const { stores, store, storeId, setStoreId, error: storeError } = useStaffStore();
-  const [qr, setQr] = useState<{ storeId: string; url: string; image: string } | null>(null);
+  const [qr, setQr] = useState<{ storeId: string; url: string; image: string; info: EntryInfo } | null>(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -25,11 +27,11 @@ export function EntryQr() {
     if (!storeId) return;
     let alive = true;
     setError('');
-    api<{ storeId: string; token: string }>(`/api/staff/stores/${storeId}/entry-qr`)
-      .then(async ({ token }) => {
-        const url = entryUrl(token);
+    api<EntryInfo & { token: string }>(`/api/staff/stores/${storeId}/entry-qr`)
+      .then(async (info) => {
+        const url = entryUrl(info.token);
         const image = await QRCode.toDataURL(url, { width: 640, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#2f2a25' } });
-        if (alive) setQr({ storeId, url, image });
+        if (alive) setQr({ storeId, url, image, info });
       })
       .catch((err: Error) => alive && setError(err.message));
     return () => {
@@ -72,7 +74,10 @@ export function EntryQr() {
             <p className="qr-store">{store.name}</p>
             <h2>席のご利用はこちら</h2>
             <img src={current.image} alt={`${store.name} の入店用QRコード`} className="qr-image" />
-            <p>スマートフォンのカメラで読み取り、ログインしてお好きな空席をお選びください。</p>
+            <p>
+              <strong>店舗のWi-Fiに接続した状態で</strong>スマートフォンのカメラで読み取り、ログインしてお好きな空席をお選びください。
+            </p>
+            {current.info.entryOpenTime ? <p className="qr-hours">受付時間 {formatEntryHours(current.info)}</p> : null}
             <p className="muted small">ご利用は最大2時間、離席は30分までです。</p>
           </div>
         ) : !shownError ? (
@@ -86,7 +91,9 @@ export function EntryQr() {
               {copied ? 'コピーしました' : 'URLをコピー'}
             </button>
             <p className="muted small">
-              このQRコードは店舗ごとに固定です。店内に掲示し、店外には出さないでください。
+              このQRコードは店舗ごとに固定です。店舗Wi-Fiに接続していないと利用開始できないため、写真で持ち出されても店外からは使えません。
+              受付時間: {formatEntryHours(current.info)}／店舗Wi-Fi: {current.info.entryNetworks.length ? `${current.info.entryNetworks.length}件登録済み` : '未登録'}（
+              <Link to="/staff/entry-settings">入店設定</Link>）
             </p>
           </div>
         ) : null}

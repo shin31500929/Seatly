@@ -19,7 +19,7 @@ async function setup() {
   await prisma.user.deleteMany();
   await prisma.stampDesign.deleteMany();
 
-  const store = await prisma.store.create({ data: { name: 'テスト店', layoutJson: '{}' } });
+  const store = await prisma.store.create({ data: { name: 'テスト店', layoutJson: '{}', entryNetworks: '127.0.0.1,::1' } });
   const other = await prisma.store.create({ data: { name: '別店', layoutJson: '{}' } });
   const [a1, a2] = await Promise.all(
     ['A1', 'A2'].map((code, i) => prisma.seat.create({ data: { storeId: store.id, code, type: SeatType.COUNTER, x: i * 50, y: 0 } })),
@@ -30,6 +30,8 @@ async function setup() {
   const staff = await prisma.user.create({ data: { email: 's@test.local', passwordHash: 'x', name: '店員', role: Role.STAFF } });
   const customerToken = signJwt({ id: customer.id, role: Role.USER, email: customer.email, name: customer.name });
   const staffToken = signJwt({ id: staff.id, role: Role.STAFF, email: staff.email, name: staff.name });
+  const admin = await prisma.user.create({ data: { email: 'a@test.local', passwordHash: 'x', name: '管理者', role: Role.ADMIN } });
+  const adminToken = signJwt({ id: admin.id, role: Role.ADMIN, email: admin.email, name: admin.name });
 
   const started = await request(app)
     .post('/api/sessions/start')
@@ -37,7 +39,7 @@ async function setup() {
     .send({ storeId: store.id, seatId: a1.id, peopleCount: 2, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createStoreQrToken(store.id) })
     .expect(201);
 
-  return { store, a1, a2, customerToken, staffToken, sessionId: started.body.id as string };
+  return { store, a1, a2, customerToken, staffToken, adminToken, sessionId: started.body.id as string };
 }
 
 let ctx: Awaited<ReturnType<typeof setup>>;
@@ -46,6 +48,34 @@ beforeEach(async () => {
 });
 
 describe('staff routes', () => {
+  it('shows staff the entry QR with the store entry settings and their own connection', async () => {
+    const res = await request(app).get(`/api/staff/stores/${ctx.store.id}/entry-qr`).set('Authorization', `Bearer ${ctx.staffToken}`).expect(200);
+    expect(res.body.token).toBe(createStoreQrToken(ctx.store.id));
+    expect(res.body.entryNetworks).toEqual(['127.0.0.1', '::1']);
+    expect(res.body.entryOpenTime).toBeNull();
+    expect(res.body.clientOnStoreNetwork).toBe(true);
+  });
+
+  it('lets only admins change entry settings', async () => {
+    const url = `/api/admin/stores/${ctx.store.id}/entry-settings`;
+    const body = { entryOpenTime: '07:00', entryCloseTime: '22:30', entryNetworks: ['203.0.113.5', '2001:db8:1::/48'] };
+    await request(app).put(url).set('Authorization', `Bearer ${ctx.staffToken}`).send(body).expect(403);
+    const res = await request(app).put(url).set('Authorization', `Bearer ${ctx.adminToken}`).send(body).expect(200);
+    expect(res.body.entryNetworks).toEqual(['203.0.113.5', '2001:db8:1::/48']);
+    expect(res.body.clientOnStoreNetwork).toBe(false);
+    const saved = await prisma.store.findUniqueOrThrow({ where: { id: ctx.store.id } });
+    expect(saved).toMatchObject({ entryOpenTime: '07:00', entryCloseTime: '22:30', entryNetworks: '203.0.113.5,2001:db8:1::/48' });
+  });
+
+  it('rejects malformed entry settings', async () => {
+    const url = `/api/admin/stores/${ctx.store.id}/entry-settings`;
+    const send = (body: object) => request(app).put(url).set('Authorization', `Bearer ${ctx.adminToken}`).send(body);
+    await send({ entryOpenTime: '7:00', entryCloseTime: '22:00', entryNetworks: [] }).expect(400);
+    await send({ entryOpenTime: '07:00', entryCloseTime: null, entryNetworks: [] }).expect(400);
+    await send({ entryOpenTime: null, entryCloseTime: null, entryNetworks: ['not-an-ip'] }).expect(400);
+    await send({ entryOpenTime: null, entryCloseTime: null, entryNetworks: ['10.0.0.0/33'] }).expect(400);
+  });
+
   it('refuses the staff seat list to customers', async () => {
     await request(app).get(`/api/staff/stores/${ctx.store.id}/seats`).set('Authorization', `Bearer ${ctx.customerToken}`).expect(403);
   });
