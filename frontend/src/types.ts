@@ -88,6 +88,20 @@ export const SEAT_TYPE_LABEL: Record<SeatType, string> = {
   SOFA2: 'ソファ(2名)',
 };
 
+export const ROLE_LABEL: Record<Role, string> = {
+  USER: '利用者',
+  STAFF: '店員',
+  ADMIN: '管理者',
+};
+
+export type AdminUser = {
+  id: string;
+  email: string;
+  name: string;
+  role: Role;
+  createdAt: string;
+};
+
 export type StaffSeatSession = {
   id: string;
   state: 'ACTIVE' | 'AWAY';

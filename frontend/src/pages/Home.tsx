@@ -70,6 +70,9 @@ export function Home() {
       void loadSeats(storeId);
       void loadCurrent();
     },
+    onLayoutChanged: (changed) => {
+      if (changed === storeId) void loadSeats(storeId);
+    },
     onConnectionChange: setConnected,
   });
 

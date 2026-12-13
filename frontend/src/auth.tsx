@@ -23,22 +23,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const res = await api<{ token: string; role: Role; name: string }>('/api/auth/login', {
-      method: 'POST',
-      body: { email, password },
-    });
+  const signIn = useCallback(async (path: string, body: Record<string, string>) => {
+    const res = await api<{ token: string; role: Role; name: string }>(path, { method: 'POST', body });
     setToken(res.token);
     const next = { name: res.name, role: res.role };
     localStorage.setItem(USER_KEY, JSON.stringify(next));
     setUser(next);
   }, []);
 
+  const login = useCallback((email: string, password: string) => signIn('/api/auth/login', { email, password }), [signIn]);
+  const register = useCallback(
+    (name: string, email: string, password: string) => signIn('/api/auth/register', { name, email, password }),
+    [signIn],
+  );
+
   useEffect(() => {
     setUnauthorizedHandler(logout);
     return () => setUnauthorizedHandler(null);
   }, [logout]);
 
-  const value = useMemo(() => ({ user, login, logout }), [user, login, logout]);
+  const value = useMemo(() => ({ user, login, register, logout }), [user, login, register, logout]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

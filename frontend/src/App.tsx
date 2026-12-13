@@ -5,6 +5,7 @@ import { Home } from './pages/Home';
 import { Login } from './pages/Login';
 import { Stamps } from './pages/Stamps';
 import { Staff } from './pages/staff/Staff';
+import { Admin } from './pages/admin/Admin';
 
 function App() {
   const { user, logout } = useAuth();
@@ -28,6 +29,7 @@ function App() {
             <NavLink to="/stamps">スタンプ</NavLink>
             <NavLink to="/history">履歴</NavLink>
             {user.role !== 'USER' ? <NavLink to="/staff">店員</NavLink> : null}
+            {user.role === 'ADMIN' ? <NavLink to="/admin">管理</NavLink> : null}
           </nav>
           <Routes>
             <Route path="/" element={<Home />} />
@@ -35,7 +37,7 @@ function App() {
             <Route path="/collection" element={<Navigate to="/stamps" replace />} />
             <Route path="/history" element={<History />} />
             <Route path="/staff/*" element={user.role !== 'USER' ? <Staff /> : <Navigate to="/" replace />} />
-            <Route path="/admin" element={<Placeholder title="管理者コンソール" />} />
+            <Route path="/admin/*" element={user.role === 'ADMIN' ? <Admin /> : <Navigate to="/" replace />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </>
@@ -43,15 +45,6 @@ function App() {
         <Login />
       )}
     </main>
-  );
-}
-
-function Placeholder({ title }: { title: string }) {
-  return (
-    <div className="card">
-      <h2>{title}</h2>
-      <p className="muted">準備中です。</p>
-    </div>
   );
 }
 

@@ -79,6 +79,14 @@ main {
   text-decoration: none;
   font-weight: 600;
   color: var(--muted);
+  white-space: nowrap;
+}
+
+/* Staff and admin accounts get up to five tabs; keep them on one line on phones. */
+.tabs a:nth-last-child(n + 5),
+.tabs a:nth-last-child(n + 5) ~ a {
+  font-size: 14px;
+  padding: 8px 2px;
 }
 
 .tabs a.active {
@@ -843,4 +851,117 @@ select {
   .qr-image {
     width: 10cm;
   }
+}
+
+/* Sign-up */
+.switch-mode {
+  margin-top: 12px;
+  font-size: 14px;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Admin console */
+.inline-form {
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+
+.inline-form input {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.actions {
+  margin-top: 8px;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.danger-link {
+  color: var(--in-use);
+}
+
+.link:disabled {
+  color: var(--muted);
+  text-decoration: none;
+  cursor: default;
+}
+
+.seat.seat-editing {
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 0 6px var(--brown-dark);
+  z-index: 1;
+}
+
+.seat-editor {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.seat-editor h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.seat-editor .row > label {
+  min-width: 0;
+}
+
+.seat-editor .position {
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.seat-editor .position label {
+  flex: 1 1 90px;
+}
+
+.seat-editor .position input {
+  width: 100%;
+}
+
+.search-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.search-row select {
+  flex: none;
+}
+
+.nudge {
+  display: grid;
+  grid-template-columns: repeat(4, 44px);
+  gap: 4px;
+}
+
+.nudge .btn {
+  padding: 0;
+  font-size: 18px;
+}
+
+.accounts li {
+  align-items: flex-start;
+}
+
+.role-select {
+  flex: none;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.role-select.role-admin {
+  border-color: var(--brown-dark);
+  color: var(--brown-dark);
+}
+
+.role-select.role-staff {
+  border-color: var(--brown);
 }

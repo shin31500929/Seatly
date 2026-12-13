@@ -8,6 +8,8 @@ export type SeatSocketHandlers = {
   /** reason is set on session:force-ended: 'staff', 'usage_limit' (2h) or 'away_limit' (30min away). */
   onSessionEvent?: (event: string, sessionId: string, reason?: string) => void;
   onReconnect?: () => void;
+  /** An admin added, moved or removed seats in this store: reload the seat map. */
+  onLayoutChanged?: (storeId: string) => void;
   onConnectionChange?: (connected: boolean) => void;
 };
 
@@ -39,6 +41,7 @@ export function useSeatSocket(handlers: SeatSocketHandlers, enabled = true): voi
     });
     socket.on('disconnect', () => ref.current.onConnectionChange?.(false));
     socket.on('seat:updated', (p: { seatId: string; state: SeatState }) => ref.current.onSeatUpdated?.(p.seatId, p.state));
+    socket.on('store:layout-changed', (p: { storeId: string }) => ref.current.onLayoutChanged?.(p.storeId));
     for (const event of SESSION_EVENTS) {
       socket.on(event, (p: { sessionId: string; reason?: string }) =>
         ref.current.onSessionEvent?.(event, p.sessionId, p.reason),

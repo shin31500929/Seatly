@@ -1,0 +1,184 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import request from 'supertest';
+import { Role, SeatType } from '@prisma/client';
+import bcrypt from 'bcryptjs';
+
+const emit = vi.fn();
+vi.mock('../socket.js', () => ({ getSocket: () => ({ emit }) }));
+
+const { prisma } = await import('../lib/prisma.js');
+const { app } = await import('../app.js');
+const { signJwt } = await import('../auth.js');
+const { createStoreQrToken } = await import('../entryAuth.js');
+
+async function reset() {
+  await prisma.notification.deleteMany();
+  await prisma.stampAcquisition.deleteMany();
+  await prisma.usageHistory.deleteMany();
+  await prisma.session.deleteMany();
+  await prisma.seat.deleteMany();
+  await prisma.store.deleteMany();
+  await prisma.user.deleteMany();
+  await prisma.stampDesign.deleteMany();
+}
+
+async function setup() {
+  await reset();
+  emit.mockClear();
+  const store = await prisma.store.create({ data: { name: 'テスト店', layoutJson: '{}', entryNetworks: '127.0.0.1,::1' } });
+  const seat = await prisma.seat.create({ data: { storeId: store.id, code: 'A1', type: SeatType.COUNTER, x: 0, y: 0 } });
+  const mk = async (email: string, role: Role) => {
+    const user = await prisma.user.create({ data: { email, passwordHash: 'x', name: email.split('@')[0], role } });
+    return { user, token: signJwt({ id: user.id, role, email, name: user.name }) };
+  };
+  return {
+    store,
+    seat,
+    customer: await mk('c@test.local', Role.USER),
+    staff: await mk('s@test.local', Role.STAFF),
+    admin: await mk('a@test.local', Role.ADMIN),
+  };
+}
+
+let ctx: Awaited<ReturnType<typeof setup>>;
+beforeEach(async () => {
+  ctx = await setup();
+});
+
+const as = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+describe('customer sign-up', () => {
+  it('creates a USER account, returns a token and lets them log in', async () => {
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({ name: ' 佐藤 ', email: 'Sato@Example.com', password: 'secret-pass' })
+      .expect(201);
+    expect(res.body).toMatchObject({ role: 'USER', name: '佐藤' });
+    expect(res.body.token).toEqual(expect.any(String));
+    const saved = await prisma.user.findUniqueOrThrow({ where: { email: 'sato@example.com' } });
+    expect(await bcrypt.compare('secret-pass', saved.passwordHash)).toBe(true);
+    await request(app).post('/api/auth/login').send({ email: 'SATO@example.com', password: 'secret-pass' }).expect(200);
+    // 発行されたトークンでそのまま利用者 API を使える
+    await request(app).get('/api/sessions/current').set(as(res.body.token)).expect(200);
+  });
+
+  it('never lets sign-up choose a role', async () => {
+    const res = await request(app)
+      .post('/api/auth/register')
+      .send({ name: 'x', email: 'x@example.com', password: 'secret-pass', role: 'ADMIN' })
+      .expect(201);
+    expect(res.body.role).toBe('USER');
+  });
+
+  it('rejects duplicate emails and weak input', async () => {
+    const send = (body: object) => request(app).post('/api/auth/register').send(body);
+    await send({ name: 'c', email: 'C@test.local', password: 'secret-pass' }).expect(409);
+    await send({ name: '', email: 'n@example.com', password: 'secret-pass' }).expect(400);
+    await send({ name: 'n', email: 'not-an-email', password: 'secret-pass' }).expect(400);
+    await send({ name: 'n', email: 'n@example.com', password: 'short' }).expect(400);
+  });
+});
+
+describe('admin: stores and seats', () => {
+  it('is admin only', async () => {
+    await request(app).post('/api/admin/stores').set(as(ctx.staff.token)).send({ name: '新店' }).expect(403);
+    await request(app).get('/api/admin/users').set(as(ctx.customer.token)).expect(403);
+    await request(app).get('/api/admin/users').expect(401);
+  });
+
+  it('creates, renames and deletes an empty store', async () => {
+    const created = await request(app).post('/api/admin/stores').set(as(ctx.admin.token)).send({ name: '新宿店' }).expect(201);
+    await request(app).patch(`/api/admin/stores/${created.body.id}`).set(as(ctx.admin.token)).send({ name: '新宿南口店' }).expect(200);
+    const list = await request(app).get('/api/stores').set(as(ctx.customer.token)).expect(200);
+    expect(list.body.map((s: { name: string }) => s.name)).toContain('新宿南口店');
+    // 新しい店舗は店舗Wi-Fi未登録＝チェックイン不可の状態で作られる
+    const saved = await prisma.store.findUniqueOrThrow({ where: { id: created.body.id } });
+    expect(saved.entryNetworks).toBe('');
+    await request(app).delete(`/api/admin/stores/${created.body.id}`).set(as(ctx.admin.token)).expect(204);
+  });
+
+  it('refuses to delete a store that still has seats', async () => {
+    await request(app).delete(`/api/admin/stores/${ctx.store.id}`).set(as(ctx.admin.token)).expect(409);
+  });
+
+  it('adds, edits and deletes seats and tells clients to reload the map', async () => {
+    const created = await request(app)
+      .post(`/api/admin/stores/${ctx.store.id}/seats`)
+      .set(as(ctx.admin.token))
+      .send({ code: 'S-01', type: 'SOFA2', x: 120, y: 60 })
+      .expect(201);
+    expect(created.body).toMatchObject({ code: 'S-01', state: 'VACANT' });
+    expect(emit).toHaveBeenCalledWith('store:layout-changed', { storeId: ctx.store.id });
+
+    await request(app).patch(`/api/admin/seats/${created.body.id}`).set(as(ctx.admin.token)).send({ x: 200 }).expect(200);
+    await request(app).patch(`/api/admin/seats/${created.body.id}`).set(as(ctx.admin.token)).send({ code: 'A1' }).expect(409);
+    await request(app)
+      .post(`/api/admin/stores/${ctx.store.id}/seats`)
+      .set(as(ctx.admin.token))
+      .send({ code: 'A1', type: 'COUNTER', x: 0, y: 0 })
+      .expect(409);
+    await request(app)
+      .post(`/api/admin/stores/${ctx.store.id}/seats`)
+      .set(as(ctx.admin.token))
+      .send({ code: 'bad code!', type: 'COUNTER', x: 0, y: 0 })
+      .expect(400);
+
+    await request(app).delete(`/api/admin/seats/${created.body.id}`).set(as(ctx.admin.token)).expect(204);
+    expect(await prisma.seat.count({ where: { storeId: ctx.store.id } })).toBe(1);
+  });
+
+  it('refuses to delete an occupied seat, and keeps history when a used seat is deleted', async () => {
+    const started = await request(app)
+      .post('/api/sessions/start')
+      .set(as(ctx.customer.token))
+      .send({ storeId: ctx.store.id, seatId: ctx.seat.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createStoreQrToken(ctx.store.id) })
+      .expect(201);
+    await request(app).delete(`/api/admin/seats/${ctx.seat.id}`).set(as(ctx.admin.token)).expect(409);
+
+    await request(app).post(`/api/sessions/${started.body.id}/end`).set(as(ctx.customer.token)).expect(200);
+    await request(app).delete(`/api/admin/seats/${ctx.seat.id}`).set(as(ctx.admin.token)).expect(204);
+
+    const history = await request(app).get('/api/history/me').set(as(ctx.customer.token)).expect(200);
+    expect(history.body).toHaveLength(1);
+    expect(history.body[0]).toMatchObject({ seatCode: 'A1', storeName: 'テスト店', sessionId: null });
+  });
+});
+
+describe('admin: accounts', () => {
+  it('lists accounts with admins and staff first, and searches', async () => {
+    const all = await request(app).get('/api/admin/users').set(as(ctx.admin.token)).expect(200);
+    expect(all.body.map((u: { role: string }) => u.role)).toEqual(['ADMIN', 'STAFF', 'USER']);
+    expect(all.body[0]).not.toHaveProperty('passwordHash');
+    const found = await request(app).get('/api/admin/users?q=s%40test').set(as(ctx.admin.token)).expect(200);
+    expect(found.body.map((u: { email: string }) => u.email)).toEqual(['s@test.local']);
+  });
+
+  it('creates a staff account that can log in', async () => {
+    await request(app)
+      .post('/api/admin/users')
+      .set(as(ctx.admin.token))
+      .send({ name: '新人', email: 'new@test.local', password: 'staff-pass', role: 'STAFF' })
+      .expect(201);
+    const login = await request(app).post('/api/auth/login').send({ email: 'new@test.local', password: 'staff-pass' }).expect(200);
+    expect(login.body.role).toBe('STAFF');
+    await request(app)
+      .post('/api/admin/users')
+      .set(as(ctx.admin.token))
+      .send({ name: '重複', email: 'new@test.local', password: 'staff-pass', role: 'STAFF' })
+      .expect(409);
+  });
+
+  it('takes away staff access at once when the role is removed', async () => {
+    await request(app).get(`/api/staff/stores/${ctx.store.id}/seats`).set(as(ctx.staff.token)).expect(200);
+    await request(app).patch(`/api/admin/users/${ctx.staff.user.id}`).set(as(ctx.admin.token)).send({ role: 'USER' }).expect(200);
+    // 同じトークンのままでも、DB の権限で判定されるので店員 API は使えなくなる
+    await request(app).get(`/api/staff/stores/${ctx.store.id}/seats`).set(as(ctx.staff.token)).expect(403);
+  });
+
+  it('resets a password and refuses to demote yourself', async () => {
+    await request(app).patch(`/api/admin/users/${ctx.customer.user.id}`).set(as(ctx.admin.token)).send({ password: 'new-password' }).expect(200);
+    await request(app).post('/api/auth/login').send({ email: 'c@test.local', password: 'new-password' }).expect(200);
+    await request(app).patch(`/api/admin/users/${ctx.admin.user.id}`).set(as(ctx.admin.token)).send({ role: 'STAFF' }).expect(400);
+    await request(app).patch(`/api/admin/users/${ctx.admin.user.id}`).set(as(ctx.admin.token)).send({ name: '店長' }).expect(200);
+  });
+});
