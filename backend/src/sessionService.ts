@@ -2,6 +2,7 @@ import { EntryMethod, Gender, SeatState, SessionState } from '@prisma/client';
 import { prisma } from './lib/prisma.js';
 import { getSocket } from './socket.js';
 import { config } from './config.js';
+import { notifyUser } from './notifications.js';
 
 const OPEN_STATES: SessionState[] = [SessionState.ACTIVE, SessionState.AWAY];
 
@@ -82,9 +83,9 @@ export async function finishSession(sessionId: string, reason: FinishReason, now
   });
   if (!session || !OPEN_STATES.includes(session.state)) return null;
 
-  const allStamps = await prisma.stampDesign.findMany({ where: { isActive: true } });
-  const lottery = allStamps.flatMap((stamp) => Array.from({ length: stamp.weight }, () => stamp));
-  const selected = lottery[Math.floor(Math.random() * lottery.length)] ?? allStamps[0];
+  // スタンプは利用者が自分で終了したとき・店員が解放したときに付与する。
+  // 上限（利用2時間・離席30分）による自動解放では付与しない。
+  const selected = stampEligible(reason) ? await drawStamp() : null;
 
   const ended = await prisma.$transaction(async (tx) => {
     const transitioned = await tx.session.updateMany({
@@ -121,6 +122,18 @@ export async function finishSession(sessionId: string, reason: FinishReason, now
   return { session: ended, stamp: selected ?? null };
 }
 
+/** 終了理由ごとのスタンプ付与可否。自動解放（usage_limit / away_limit）では付与しない。 */
+export function stampEligible(reason: FinishReason): boolean {
+  return reason === 'user' || reason === 'staff';
+}
+
+/** 重み付き抽選でスタンプを1つ選ぶ（有効なスタンプがなければ null）。 */
+async function drawStamp() {
+  const allStamps = await prisma.stampDesign.findMany({ where: { isActive: true } });
+  const lottery = allStamps.flatMap((stamp) => Array.from({ length: stamp.weight }, () => stamp));
+  return lottery[Math.floor(Math.random() * lottery.length)] ?? allStamps[0] ?? null;
+}
+
 /** 上限を超えたセッションの終了理由。超えていなければ null。 */
 export function expiryReason(
   session: { state: SessionState; startedAt: Date; awayStartedAt: Date | null },
@@ -155,9 +168,7 @@ export async function releaseExpiredSessions(now: Date = new Date()) {
     if (!reason) continue;
     const ended = await finishSession(session.id, reason, now);
     if (!ended) continue;
-    await prisma.notification.create({
-      data: { userId: session.userId, kind: `released_${reason}`, message: releaseMessages[reason] },
-    });
+    await notifyUser(session.userId, `released_${reason}`, releaseMessages[reason]);
     released.push({ sessionId: session.id, reason });
   }
   return released;

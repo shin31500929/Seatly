@@ -4,7 +4,7 @@ import { Role, SeatType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 const emit = vi.fn();
-vi.mock('../socket.js', () => ({ getSocket: () => ({ emit }) }));
+vi.mock('../socket.js', () => ({ getSocket: () => ({ emit, to: () => ({ emit }) }), userRoom: (id: string) => `user:${id}` }));
 
 const { prisma } = await import('../lib/prisma.js');
 const { app } = await import('../app.js');

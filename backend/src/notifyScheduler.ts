@@ -2,6 +2,7 @@ import { SessionState } from '@prisma/client';
 import { prisma } from './lib/prisma.js';
 import { detectAwayNotice, detectUsageNotice } from './domain/sessionRules.js';
 import { getSocket } from './socket.js';
+import { notifyUser } from './notifications.js';
 import { releaseExpiredSessions } from './sessionService.js';
 
 function usageMessage(kind: string): string {
@@ -34,15 +35,15 @@ export async function runSchedulerTick(now: Date = new Date()): Promise<void> {
 
     if (usageNotice === 'usage_10' && !session.notifiedUsage10) {
       await prisma.session.update({ where: { id: session.id }, data: { notifiedUsage10: true } });
-      await prisma.notification.create({ data: { userId: session.userId, kind: usageNotice, message: usageMessage(usageNotice) } });
+      await notifyUser(session.userId, usageNotice, usageMessage(usageNotice));
     }
     if (usageNotice === 'usage_5' && !session.notifiedUsage5) {
       await prisma.session.update({ where: { id: session.id }, data: { notifiedUsage5: true } });
-      await prisma.notification.create({ data: { userId: session.userId, kind: usageNotice, message: usageMessage(usageNotice) } });
+      await notifyUser(session.userId, usageNotice, usageMessage(usageNotice));
     }
     if (usageNotice === 'usage_end' && !session.notifiedUsageEnd) {
       await prisma.session.update({ where: { id: session.id }, data: { notifiedUsageEnd: true } });
-      await prisma.notification.create({ data: { userId: session.userId, kind: usageNotice, message: usageMessage(usageNotice) } });
+      await notifyUser(session.userId, usageNotice, usageMessage(usageNotice));
     }
     if (usageNotice === 'overdue') {
       io.emit('staff:overdue', { sessionId: session.id, seatCode: session.seat.code });
@@ -50,15 +51,15 @@ export async function runSchedulerTick(now: Date = new Date()): Promise<void> {
 
     if (awayNotice === 'away_10' && !session.notifiedAway10) {
       await prisma.session.update({ where: { id: session.id }, data: { notifiedAway10: true } });
-      await prisma.notification.create({ data: { userId: session.userId, kind: awayNotice, message: awayMessage(awayNotice) } });
+      await notifyUser(session.userId, awayNotice, awayMessage(awayNotice));
     }
     if (awayNotice === 'away_5' && !session.notifiedAway5) {
       await prisma.session.update({ where: { id: session.id }, data: { notifiedAway5: true } });
-      await prisma.notification.create({ data: { userId: session.userId, kind: awayNotice, message: awayMessage(awayNotice) } });
+      await notifyUser(session.userId, awayNotice, awayMessage(awayNotice));
     }
     if (awayNotice === 'away_end' && !session.notifiedAwayEnd) {
       await prisma.session.update({ where: { id: session.id }, data: { notifiedAwayEnd: true } });
-      await prisma.notification.create({ data: { userId: session.userId, kind: awayNotice, message: awayMessage(awayNotice) } });
+      await notifyUser(session.userId, awayNotice, awayMessage(awayNotice));
     }
   }
 
