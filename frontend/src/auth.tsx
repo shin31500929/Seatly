@@ -3,7 +3,7 @@ import { api, getToken, setToken, setUnauthorizedHandler } from './api';
 import type { Role } from './types';
 import { AuthContext, type AuthUser } from './authContext';
 
-const USER_KEY = 'tullys.user';
+const USER_KEY = 'seatly.user';
 
 function loadUser(): AuthUser | null {
   if (!getToken()) return null;

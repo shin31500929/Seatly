@@ -1,6 +1,6 @@
 export const API_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
-const TOKEN_KEY = 'tullys.token';
+const TOKEN_KEY = 'seatly.token';
 
 export function getToken(): string | null {
   return localStorage.getItem(TOKEN_KEY);

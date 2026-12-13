@@ -8,7 +8,7 @@ import { CheckInSheet } from './CheckInSheet';
 import { MySessionCard } from './MySessionCard';
 import { SeatLegend, SeatMap } from './SeatMap';
 
-const DISMISSED_KEY = 'tullys.dismissedNotifications';
+const DISMISSED_KEY = 'seatly.dismissedNotifications';
 
 export function Home() {
   const [stores, setStores] = useState<Store[]>([]);
