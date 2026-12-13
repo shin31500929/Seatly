@@ -66,6 +66,11 @@ model Store {
   id         String   @id @default(cuid())
   name       String
   layoutJson String
+  /// 入店QRの受付開始・終了時刻（"HH:MM"、店舗のタイムゾーン）。両方 null なら終日受付
+  entryOpenTime  String?
+  entryCloseTime String?
+  /// 店舗Wi-Fiの接続元IP/CIDR（カンマ区切り）。空ならチェックイン不可
+  entryNetworks  String   @default("")
   seats      Seat[]
   sessions   Session[]
   createdAt  DateTime @default(now())

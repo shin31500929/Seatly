@@ -8,7 +8,15 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from './lib/prisma.js';
 import { requireAuth, requireRole, signJwt } from './auth.js';
-import { createStoreQrToken, verifyEntry } from './entryAuth.js';
+import {
+  checkEntry,
+  createStoreQrToken,
+  isOnStoreNetwork,
+  isValidNetwork,
+  isValidTime,
+  normalizeIp,
+  splitNetworks,
+} from './entryAuth.js';
 import { getSocket } from './socket.js';
 import { config } from './config.js';
 import { seatColor } from './domain/sessionRules.js';
@@ -24,6 +32,13 @@ const startSchema = z.object({
 });
 
 export const app = express();
+
+// 店舗Wi-Fiの判定は接続元IPで行う。プロキシ/ロードバランサの背後では TRUST_PROXY を設定して
+// X-Forwarded-For から実際の接続元を取る（未設定のまま背後に置くと全員がプロキシのIPに見える）。
+const trustProxy = process.env.TRUST_PROXY;
+if (trustProxy) {
+  app.set('trust proxy', /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy === 'true' ? true : trustProxy);
+}
 
 app.use(helmet());
 app.use(
@@ -127,11 +142,24 @@ app.post('/api/sessions/start', requireAuth, async (req, res) => {
     return;
   }
 
-  const validEntry = await verifyEntry(parsed.data.entryMethod, parsed.data.entryToken, {
-    storeId: parsed.data.storeId,
+  const store = await prisma.store.findUniqueOrThrow({ where: { id: seat.storeId } });
+  const entry = await checkEntry({
+    method: parsed.data.entryMethod,
+    token: parsed.data.entryToken,
+    store,
+    clientIp: req.ip,
   });
-  if (!validEntry) {
-    res.status(403).json({ message: 'Entry authentication failed' });
+  if (entry !== 'ok') {
+    const messages = {
+      invalid: 'Entry authentication failed',
+      outside_hours: 'Outside entry hours',
+      wifi_not_configured: 'Store Wi-Fi not configured',
+      not_on_store_wifi: 'Not on store Wi-Fi',
+    } as const;
+    res.status(403).json({
+      message: messages[entry],
+      ...(entry === 'outside_hours' ? { openTime: store.entryOpenTime, closeTime: store.entryCloseTime } : {}),
+    });
     return;
   }
 
@@ -311,7 +339,55 @@ app.get('/api/staff/stores/:storeId/entry-qr', requireAuth, requireRole(Role.STA
     res.status(404).json({ message: 'Store not found' });
     return;
   }
-  res.json({ storeId: store.id, token: createStoreQrToken(store.id) });
+  res.json({ storeId: store.id, token: createStoreQrToken(store.id), ...entrySettingsPayload(store, req.ip) });
+});
+
+function entrySettingsPayload(
+  store: { entryOpenTime: string | null; entryCloseTime: string | null; entryNetworks: string },
+  clientIp: string | undefined,
+) {
+  const networks = splitNetworks(store.entryNetworks);
+  return {
+    entryOpenTime: store.entryOpenTime,
+    entryCloseTime: store.entryCloseTime,
+    entryNetworks: networks,
+    // 設定作業用: この端末の接続元IPと、それが店舗Wi-Fiとして登録済みか
+    clientIp: clientIp ? normalizeIp(clientIp) : null,
+    clientOnStoreNetwork: isOnStoreNetwork(clientIp, networks),
+  };
+}
+
+const entrySettingsSchema = z
+  .object({
+    entryOpenTime: z.string().refine(isValidTime, 'HH:MM').nullable(),
+    entryCloseTime: z.string().refine(isValidTime, 'HH:MM').nullable(),
+    entryNetworks: z.array(z.string().trim().refine(isValidNetwork, 'IPアドレスまたはCIDR')).max(50),
+  })
+  .refine((v) => (v.entryOpenTime === null) === (v.entryCloseTime === null), {
+    message: '開始・終了は両方指定するか、両方空にしてください',
+  });
+
+app.put('/api/admin/stores/:storeId/entry-settings', requireAuth, requireRole(Role.ADMIN), async (req, res) => {
+  const storeId = String(req.params.storeId);
+  const parsed = entrySettingsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: 'Invalid entry settings', issues: parsed.error.issues.map((i) => i.message) });
+    return;
+  }
+  const exists = await prisma.store.findUnique({ where: { id: storeId } });
+  if (!exists) {
+    res.status(404).json({ message: 'Store not found' });
+    return;
+  }
+  const store = await prisma.store.update({
+    where: { id: storeId },
+    data: {
+      entryOpenTime: parsed.data.entryOpenTime,
+      entryCloseTime: parsed.data.entryCloseTime,
+      entryNetworks: [...new Set(parsed.data.entryNetworks.filter(Boolean))].join(','),
+    },
+  });
+  res.json({ storeId: store.id, ...entrySettingsPayload(store, req.ip) });
 });
 
 app.get('/api/stamps/me', requireAuth, async (req, res) => {

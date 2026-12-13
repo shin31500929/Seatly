@@ -50,7 +50,9 @@ export function CheckInSheet({ seat, storeId, usageMinutes, onClose, onStarted }
         <h2 id="checkin-title">
           {seat.code} を利用する <span className="tag">{SEAT_TYPE_LABEL[seat.type]}</span>
         </h2>
-        <p className="muted">利用時間は最大{usageMinutes / 60}時間です。</p>
+        <p className="muted">
+          利用時間は最大{usageMinutes / 60}時間です。利用開始には<strong>店舗のWi-Fiへの接続</strong>が必要です。
+        </p>
 
         <label>
           入店コード

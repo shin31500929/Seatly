@@ -2,7 +2,7 @@
 
 ## 1. 要件整理
 - 本システムは「予約」ではなく「入店後の席利用管理」。
-- 入口認証（現行QR、将来Wi-Fi/GPS差し替え可）。
+- 入口認証: 店内QR + 店舗Wi-Fi接続中 + 店舗ごとの受付時間内（GPSは実装しない）。
 - 座席状態：空席/利用中/離席中（緑/赤/黄）。
 - 利用上限2時間、離席上限30分、通知（10分前/5分前/終了）。
 - 利用終了時：席解放、スタンプ付与、履歴保存。
@@ -11,7 +11,7 @@
 
 ## 2. 機能一覧
 - 認証: JWTログイン
-- 入店認証: QR/Wi-Fi/GPSストラテジ
+- 入店認証: 店内QR（店舗Wi-Fiの接続元IPと受付時間で制限）
 - 座席管理: 店舗別レイアウト、座席選択、状態更新
 - セッション管理: 利用開始/離席/復帰/終了/強制解放
 - 通知: 利用時間・離席時間の期限通知
@@ -95,7 +95,8 @@ User 1---* Notification
 - `POST /api/staff/sessions/:id/force-end`
 - `GET /api/staff/dashboard`
 - `GET /api/staff/stores/:storeId/seats`（席ごとの利用中セッション・利用者名・制限時間、STAFF/ADMIN）
-- `GET /api/staff/stores/:storeId/entry-qr`（店頭QR用トークン発行、STAFF/ADMIN）
+- `GET /api/staff/stores/:storeId/entry-qr`（店頭QR用トークン・受付時間・店舗Wi-Fi設定・この端末の接続元IP、STAFF/ADMIN）
+- `PUT /api/admin/stores/:storeId/entry-settings`（受付時間・店舗Wi-Fiの変更、ADMIN）
 - `GET /api/stamps/me`
 - `GET /api/history/me`
 - `GET /api/notifications/me`
@@ -104,6 +105,16 @@ User 1---* Notification
 - 形式: `store:<storeId>:<HMAC-SHA256署名>`（`ENTRY_QR_SECRET` で署名）
 - 利用開始時、署名と `storeId` の一致を検証。別店舗のトークンや署名なしの `store:` は拒否。
 - ローカル開発では `npm run prisma:seed` が入店URL（`?entry=<token>`）を出力するので、それを開くと入店済みになる。
+
+### 入店条件（店舗ごと）
+利用開始（`POST /api/sessions/start`）は次をすべて満たすときだけ成功する。失敗時は 403 と理由を返す。
+1. 正しい店内QRトークン（`Entry authentication failed`）。`entryMethod` は `QR` のみ受け付け、`WIFI`/`GPS` は拒否。
+2. 店舗の受付時間内（`Outside entry hours`）。`Store.entryOpenTime`/`entryCloseTime`（`HH:MM`、`STORE_TIMEZONE` 既定 `Asia/Tokyo`）。未設定なら終日。終了が開始より前なら日付をまたぐ営業として扱う。
+3. 店舗Wi-Fiからの接続（`Not on store Wi-Fi`）。接続元IPが `Store.entryNetworks`（IP/CIDR、カンマ区切り）に含まれるか。未登録の店舗は全員拒否（`Store Wi-Fi not configured`）。
+   - ブラウザからはWi-Fi名（SSID）を取得できないため、店舗回線のグローバルIP（固定IP）で判定する。IPv6を使う回線はIPv6プレフィックスも登録する。
+   - リバースプロキシ/ロードバランサの背後で動かす場合は `TRUST_PROXY`（例 `1`）を設定する。設定しないと全員がプロキシのIPに見える。
+- 店員画面「入店設定」で確認・変更（変更は ADMIN のみ）。店舗Wi-Fiにつないだ端末から「この端末の接続元IPを追加」で登録できる。
+- seed は開発用に localhost/LAN（127.0.0.1, ::1, 10/8, 172.16/12, 192.168/16）を店舗Wi-Fiとして登録する。
 
 ## 10. 権限設計
 - USER: 自席利用操作、履歴/スタンプ閲覧
