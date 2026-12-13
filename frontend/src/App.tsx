@@ -4,6 +4,7 @@ import { History } from './pages/History';
 import { Home } from './pages/Home';
 import { Login } from './pages/Login';
 import { Stamps } from './pages/Stamps';
+import { Staff } from './pages/staff/Staff';
 
 function App() {
   const { user, logout } = useAuth();
@@ -33,7 +34,7 @@ function App() {
             <Route path="/stamps" element={<Stamps />} />
             <Route path="/collection" element={<Navigate to="/stamps" replace />} />
             <Route path="/history" element={<History />} />
-            <Route path="/staff" element={<Placeholder title="店員ダッシュボード" />} />
+            <Route path="/staff/*" element={user.role !== 'USER' ? <Staff /> : <Navigate to="/" replace />} />
             <Route path="/admin" element={<Placeholder title="管理者コンソール" />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>

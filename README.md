@@ -94,6 +94,7 @@ User 1---* Notification
 - `POST /api/sessions/:id/end`
 - `POST /api/staff/sessions/:id/force-end`
 - `GET /api/staff/dashboard`
+- `GET /api/staff/stores/:storeId/seats`（席ごとの利用中セッション・利用者名・制限時間、STAFF/ADMIN）
 - `GET /api/staff/stores/:storeId/entry-qr`（店頭QR用トークン発行、STAFF/ADMIN）
 - `GET /api/stamps/me`
 - `GET /api/history/me`
@@ -111,7 +112,7 @@ User 1---* Notification
 
 ## 11. 画面一覧
 - 利用者: ホーム、スタンプ、履歴
-- 店員: ダッシュボード
+- 店員: 座席モニター（リアルタイム座席マップ・残り時間・強制解放）、入店QR表示（印刷可）
 - 管理者: 管理コンソール
 
 ## 12. 画面遷移図

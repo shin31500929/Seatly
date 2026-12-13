@@ -87,3 +87,19 @@ export const SEAT_TYPE_LABEL: Record<SeatType, string> = {
   COUNTER: 'カウンター',
   SOFA2: 'ソファ(2名)',
 };
+
+export type StaffSeatSession = {
+  id: string;
+  state: 'ACTIVE' | 'AWAY';
+  peopleCount: number;
+  startedAt: string;
+  awayStartedAt: string | null;
+  userName: string;
+};
+
+export type StaffSeat = Seat & { session: StaffSeatSession | null };
+
+export type StaffSeats = {
+  seats: StaffSeat[];
+  limits: { usageMinutes: number; awayMinutes: number };
+};

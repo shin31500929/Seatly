@@ -526,3 +526,262 @@ select {
 .list li:last-child {
   border-bottom: none;
 }
+
+/* Staff */
+.subtabs {
+  display: flex;
+  gap: 16px;
+  margin: -4px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.subtabs a {
+  padding: 8px 2px;
+  text-decoration: none;
+  font-weight: 600;
+  color: var(--muted);
+  border-bottom: 3px solid transparent;
+  margin-bottom: -1px;
+}
+
+.subtabs a.active {
+  color: var(--brown-dark);
+  border-bottom-color: var(--brown);
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f7f3ee;
+  font-size: 12px;
+  color: var(--muted);
+  border-left: 4px solid var(--line);
+}
+
+.stat strong {
+  font-size: 22px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.stat strong small {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.stat-vacant {
+  border-left-color: var(--vacant);
+}
+
+.stat-in-use {
+  border-left-color: var(--in-use);
+}
+
+.stat-away {
+  border-left-color: var(--away);
+}
+
+.stat-alert {
+  border-left-color: var(--brown-dark);
+}
+
+.seat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.15;
+}
+
+.seat-note {
+  font-size: 9px;
+  font-weight: 600;
+  opacity: 0.95;
+}
+
+.seat.seat-alert,
+.dot.seat-alert {
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 0 6px var(--brown-dark);
+}
+
+.seat.seat-alert {
+  animation: seat-pulse 1.6s ease-in-out infinite;
+}
+
+.dot.seat-alert {
+  background: #fff;
+  box-shadow: none;
+  border: 2px solid var(--brown-dark);
+}
+
+@keyframes seat-pulse {
+  50% {
+    box-shadow:
+      0 0 0 3px #fff,
+      0 0 0 6px rgba(78, 56, 42, 0.35);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat.seat-alert {
+    animation: none;
+  }
+}
+
+.staff-list li {
+  padding: 0;
+}
+
+.staff-row {
+  appearance: none;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  cursor: pointer;
+}
+
+.staff-row .tag {
+  margin-top: 4px;
+}
+
+.seat-chip {
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+}
+
+.left {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-size: 18px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.left small {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.left.warn {
+  color: #93670a;
+}
+
+.left.over {
+  color: var(--in-use);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 14px;
+}
+
+.facts dt {
+  color: var(--muted);
+}
+
+.facts dd {
+  margin: 0;
+  font-weight: 600;
+}
+
+/* Entry QR poster */
+.qr-poster {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+.qr-store {
+  font-weight: 700;
+  color: var(--brown);
+}
+
+.qr-poster h2 {
+  font-size: 24px;
+}
+
+.qr-image {
+  width: min(100%, 320px);
+  aspect-ratio: 1;
+  image-rendering: pixelated;
+}
+
+.qr-url {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px dashed var(--line);
+  padding-top: 12px;
+}
+
+.qr-url code {
+  font-size: 12px;
+  word-break: break-all;
+  background: #f7f3ee;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+
+@media print {
+  :root {
+    background: #fff;
+  }
+
+  .app-header,
+  .tabs,
+  .subtabs,
+  .banner,
+  .no-print {
+    display: none !important;
+  }
+
+  .card {
+    box-shadow: none;
+  }
+
+  .qr-poster {
+    padding-top: 15vh;
+  }
+
+  .qr-poster h2 {
+    font-size: 32px;
+  }
+
+  .qr-image {
+    width: 10cm;
+  }
+}
