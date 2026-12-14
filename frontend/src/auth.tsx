@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, getToken, setToken, setUnauthorizedHandler } from './api';
+import type { Portal } from './portal';
 import type { Role } from './types';
 import { AuthContext, type AuthUser } from './authContext';
 
@@ -23,15 +24,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  const signIn = useCallback(async (path: string, body: Record<string, string>) => {
+  const signIn = useCallback(async (path: string, body: Record<string, string>): Promise<AuthUser> => {
     const res = await api<{ token: string; role: Role; name: string }>(path, { method: 'POST', body });
     setToken(res.token);
     const next = { name: res.name, role: res.role };
     localStorage.setItem(USER_KEY, JSON.stringify(next));
     setUser(next);
+    return next;
   }, []);
 
-  const login = useCallback((email: string, password: string) => signIn('/api/auth/login', { email, password }), [signIn]);
+  const login = useCallback(
+    (email: string, password: string, portal: Portal) => signIn('/api/auth/login', { email, password, portal }),
+    [signIn],
+  );
   const register = useCallback(
     (name: string, email: string, password: string) => signIn('/api/auth/register', { name, email, password }),
     [signIn],

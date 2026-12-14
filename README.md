@@ -13,7 +13,7 @@
 - Socket.IOでリアルタイム更新。
 
 ## 2. 機能一覧
-- 認証: JWTログイン、利用者の新規登録（名前・メール・パスワード）
+- 認証: JWTログイン（利用者・店員・管理者で別々のログイン画面）、利用者の新規登録（名前・メール・パスワード）
 - 入店認証: 店内QR（店舗Wi-Fiの接続元IPと受付時間で制限）
 - 座席管理: 店舗別レイアウト、座席選択、状態更新
 - セッション管理: 利用開始/離席/復帰/終了/強制解放
@@ -89,7 +89,7 @@ User 1---* Notification
 
 ## 9. API設計
 - `POST /api/auth/register`（利用者の新規登録。作成されるのは常に一般利用者）
-- `POST /api/auth/login`
+- `POST /api/auth/login`（`portal`: `user` / `staff` / `admin` を付けると、その画面に合わない役割のアカウントは 403 `Wrong login page`。管理者は店員画面からも入れる）
 - `GET /api/stores`
 - `GET /api/stores/:storeId/seats`
 - `GET /api/sessions/current`（自分の利用中セッションと制限時間）
@@ -135,6 +135,12 @@ User 1---* Notification
 - 店員・管理者アカウントは管理者コンソールで作成する（新規登録からは作れない）
 
 ## 11. 画面一覧
+- ログイン画面は役割ごとに分かれている
+  - 利用者: `/login`（新規登録もここ）
+  - 店員: `/staff/login`
+  - 管理者: `/admin/login`
+  - 未ログインで `/staff/...` や `/admin/...` を開くと、それぞれのログイン画面へ案内する
+  - 店員・管理者は利用者画面（座席・スタンプ・履歴）を使わない。利用者は店員・管理画面を開けない
 - 利用者: ログイン/新規登録、ホーム、スタンプ、履歴
 - 店員: 座席モニター（リアルタイム座席マップ・残り時間・強制解放）、入店QR表示（印刷可）
 - 管理者: 管理者コンソール（店舗・座席の配置編集、アカウント管理）
@@ -214,7 +220,7 @@ Session: ACTIVE <-> AWAY -> ENDED/FORCE_ENDED
 1. `docker compose up --build`
 2. `docker compose exec backend npm run prisma:push`
 3. `docker compose exec backend npm run prisma:seed`
-4. Frontend: `http://localhost:5173`
+4. Frontend: `http://localhost:5173`（店員は `/staff/login`、管理者は `/admin/login`）
 5. Backend: `http://localhost:3001`
 
 ---

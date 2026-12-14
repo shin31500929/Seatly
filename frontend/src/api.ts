@@ -13,9 +13,12 @@ export function setToken(token: string | null): void {
 
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** サーバーが返した JSON 本文（エラー時の追加情報用） */
+  readonly body: unknown;
+  constructor(status: number, message: string, body: unknown = null) {
     super(message);
     this.status = status;
+    this.body = body;
   }
 }
 
@@ -46,13 +49,14 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
   const data = await res.json().catch(() => null);
   if (!res.ok) {
     const raw = data && typeof data.message === 'string' ? data.message : '';
-    throw new ApiError(res.status, translateError(res.status, raw));
+    throw new ApiError(res.status, translateError(res.status, raw), data);
   }
   return data as T;
 }
 
 const ERROR_MESSAGES: Record<string, string> = {
   'Invalid credentials': 'メールアドレスまたはパスワードが違います。',
+  'Wrong login page': 'このアカウントはこのページからはログインできません。',
   'Seat not vacant': 'この席はすでに他の方が利用しています。別の席を選んでください。',
   'Already using a seat': 'すでに利用中の席があります。',
   'Entry authentication failed': '入店認証に失敗しました。店内のQRコードを読み取り直してください。',

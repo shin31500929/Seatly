@@ -182,3 +182,38 @@ describe('admin: accounts', () => {
     await request(app).patch(`/api/admin/users/${ctx.admin.user.id}`).set(as(ctx.admin.token)).send({ name: '店長' }).expect(200);
   });
 });
+
+describe('role-specific login pages', () => {
+  beforeEach(async () => {
+    const hash = await bcrypt.hash('login-pass', 4);
+    await prisma.user.updateMany({ data: { passwordHash: hash } });
+  });
+  const login = (email: string, portal?: string) =>
+    request(app).post('/api/auth/login').send({ email, password: 'login-pass', portal });
+
+  it('lets each role in only through its own page (admins may use the staff page)', async () => {
+    await login('c@test.local', 'user').expect(200);
+    await login('s@test.local', 'staff').expect(200);
+    await login('a@test.local', 'staff').expect(200);
+    await login('a@test.local', 'admin').expect(200);
+
+    const wrong = await login('s@test.local', 'user').expect(403);
+    expect(wrong.body).toMatchObject({ message: 'Wrong login page', role: 'STAFF' });
+    expect(wrong.body.token).toBeUndefined();
+    await login('c@test.local', 'staff').expect(403);
+    await login('c@test.local', 'admin').expect(403);
+    await login('s@test.local', 'admin').expect(403);
+  });
+
+  it('does not reveal the role when the password is wrong', async () => {
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({ email: 's@test.local', password: 'wrong-pass', portal: 'user' })
+      .expect(401);
+    expect(res.body.role).toBeUndefined();
+  });
+
+  it('still accepts logins that name no page', async () => {
+    await login('s@test.local').expect(200);
+  });
+});
