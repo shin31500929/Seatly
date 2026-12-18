@@ -117,8 +117,12 @@ User 1---* Notification
 - 利用開始時、署名と `storeId` の一致を検証。別店舗のトークンや署名なしの `store:` は拒否。
 - ローカル開発では `npm run prisma:seed` が入店URL（`?entry=<token>`）を出力するので、それを開くと入店済みになる。
 
+### 利用時間の延長
+- `POST /api/sessions/:id/extend`。残り10分以下（`extendWindowMinutes`）になったら、着席中（離席中は不可）に1時間（`extensionMinutes`）延長できる。1回まで（`maxExtensions`）。設定は `backend/src/config.ts`。
+- 延長時も店舗Wi-Fiからの接続をサーバーで確認する（`Not on store Wi-Fi` で403）。店舗Wi-Fiの確認は「席の確保」と「延長」のときだけ行う。
+- 延長すると残り10分・5分・終了の通知がもう一度届く。自動解放は延長後の終了時刻で行う。
+
 ### 入店条件（店舗ごと）
-QRを読み取ってログインすると、アプリが `POST /api/entry/verify`（`{ entryToken }`）でサーバーに確認し、結果（`ok` / `not_on_store_wifi` / `outside_hours` / `wifi_not_configured` / `invalid`）が `ok` のときだけ席を選べる。Wi-Fiに切り替えて画面に戻ると自動で再確認する。
 利用開始（`POST /api/sessions/start`）は次をすべて満たすときだけ成功する。失敗時は 403 と理由を返す。
 1. 正しい店内QRトークン（`Entry authentication failed`）。`entryMethod` は `QR` のみ受け付け、`WIFI`/`GPS` は拒否。
 2. 店舗の受付時間内（`Outside entry hours`）。`Store.entryOpenTime`/`entryCloseTime`（`HH:MM`、`STORE_TIMEZONE` 既定 `Asia/Tokyo`）。未設定なら終日。終了が開始より前なら日付をまたぐ営業として扱う。

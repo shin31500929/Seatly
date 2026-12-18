@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { useSeatSocket } from '../useSeatSocket';
-import { useEntryCheck, type EntryCheck } from '../useEntryCheck';
 import type { AppNotification, CurrentSession, Seat, Session, StampDesign, Store } from '../types';
 import { RARITY_LABEL } from '../types';
 import { CheckInSheet } from './CheckInSheet';
@@ -24,8 +23,6 @@ export function Home() {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
   const session = current?.session ?? null;
-  // 利用中でなければ、QR読み取り後にサーバーで店舗Wi-Fi接続を確認する
-  const { check: entry, ok: entryOk, recheck } = useEntryCheck(current !== null && !session);
 
   // Time-limit notices are pushed over Socket.IO as they happen; this catches up on ones sent
   // while the page was closed or offline.
@@ -69,12 +66,6 @@ export function Home() {
   useEffect(() => {
     void loadSeats(storeId);
   }, [storeId, loadSeats]);
-
-  // 読み取ったQRの店舗を表示する
-  const entryStoreId = entry.status === 'done' ? entry.storeId : undefined;
-  useEffect(() => {
-    if (entryStoreId && !session) setStoreId(entryStoreId);
-  }, [entryStoreId, session]);
 
   const sessionId = session?.id;
   useEffect(() => {
@@ -144,8 +135,6 @@ export function Home() {
         </>
       ) : null}
 
-      {!session && current ? <EntryStatus check={entry} onRecheck={() => void recheck()} /> : null}
-
       {store ? (
         <section className="card">
           <div className="row between">
@@ -165,9 +154,7 @@ export function Home() {
           <p className="muted">
             {session
               ? 'お席の状況はリアルタイムで更新されます。'
-              : !entryOk
-                ? `空席 ${vacant} / ${seats.length}。店舗Wi-Fiへの接続が確認できると席を選べます。`
-                : vacant > 0
+              : vacant > 0
                 ? `空席 ${vacant} / ${seats.length}。緑の席をタップして利用を始めましょう。`
                 : '現在満席です。空き次第この画面に反映されます。'}
           </p>
@@ -175,7 +162,7 @@ export function Home() {
             seats={seats}
             width={store.layoutJson.width ?? 360}
             mySeatId={session?.seatId ?? null}
-            selectable={!session && entryOk && entryStoreId === storeId}
+            selectable={!session}
             onSelect={setSelected}
           />
           <SeatLegend />
@@ -196,45 +183,6 @@ export function Home() {
 
       {award ? <StampAward stamp={award.stamp} onClose={() => setAward(null)} /> : null}
     </>
-  );
-}
-
-const ENTRY_MESSAGES: Record<string, { tone: 'ok' | 'warn' | 'error'; text: string }> = {
-  ok: { tone: 'ok', text: '✓ 店舗Wi-Fiへの接続を確認しました。お好きな空席をタップしてください。' },
-  not_on_store_wifi: {
-    tone: 'warn',
-    text: '店舗のWi-Fiに接続していません。スマートフォンを店舗Wi-Fiに接続してから「再確認」を押してください（モバイル回線のままでは席を確保できません）。',
-  },
-  outside_hours: { tone: 'warn', text: '現在は席の受付時間外です。' },
-  wifi_not_configured: { tone: 'error', text: 'この店舗はWi-Fiの設定が完了していないため、席を確保できません。店員にお声がけください。' },
-  invalid: { tone: 'error', text: 'このQRコードは使えません。店内に掲示されているQRコードを読み取り直してください。' },
-};
-
-/** QR読み取り後の店舗Wi-Fi確認の結果 */
-function EntryStatus({ check, onRecheck }: { check: EntryCheck; onRecheck: () => void }) {
-  if (check.status === 'no-qr') {
-    return <p className="banner">席を確保するには、店舗Wi-Fiに接続した状態で店内のQRコードを読み取ってください。</p>;
-  }
-  if (check.status === 'checking') {
-    return <p className="banner" role="status">店舗Wi-Fiへの接続を確認中…</p>;
-  }
-  const { tone, text } =
-    check.status === 'error' ? { tone: 'error' as const, text: check.message } : (ENTRY_MESSAGES[check.result] ?? ENTRY_MESSAGES.invalid);
-  const hours =
-    check.status === 'done' && check.result === 'outside_hours' && check.entryOpenTime
-      ? `（受付時間 ${check.entryOpenTime}〜${(check.entryCloseTime ?? '') < check.entryOpenTime ? '翌' : ''}${check.entryCloseTime}）`
-      : '';
-  const canRetry = !(check.status === 'done' && (check.result === 'ok' || check.result === 'invalid'));
-  return (
-    <p className={`banner entry-${tone}`} role={tone === 'ok' ? 'status' : 'alert'}>
-      {text}
-      {hours}{' '}
-      {canRetry ? (
-        <button className="link" onClick={onRecheck}>
-          再確認
-        </button>
-      ) : null}
-    </p>
   );
 }
 

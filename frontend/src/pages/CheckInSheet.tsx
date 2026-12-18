@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { api } from '../api';
-import { getEntryToken } from '../entryToken';
+import { getEntryToken, saveEntryToken } from '../entryToken';
 import type { Gender, Seat, Session } from '../types';
 import { SEAT_TYPE_LABEL } from '../types';
 
@@ -20,11 +20,12 @@ type Props = {
 };
 
 export function CheckInSheet({ seat, storeId, usageMinutes, onClose, onStarted }: Props) {
-  const entryToken = getEntryToken();
+  const [entryToken, setEntryToken] = useState(getEntryToken);
   const [peopleCount, setPeopleCount] = useState(seat.type === 'SOFA2' ? 2 : 1);
   const [gender, setGender] = useState<Gender>('NO_ANSWER');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const scanned = getEntryToken() !== '';
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -33,8 +34,9 @@ export function CheckInSheet({ seat, storeId, usageMinutes, onClose, onStarted }
     try {
       const session = await api<Session>('/api/sessions/start', {
         method: 'POST',
-        body: { storeId, seatId: seat.id, peopleCount, gender, entryMethod: 'QR', entryToken },
+        body: { storeId, seatId: seat.id, peopleCount, gender, entryMethod: 'QR', entryToken: entryToken.trim() },
       });
+      saveEntryToken(entryToken.trim());
       onStarted(session);
     } catch (err) {
       setError((err as Error).message);
@@ -49,10 +51,29 @@ export function CheckInSheet({ seat, storeId, usageMinutes, onClose, onStarted }
           {seat.code} を利用する <span className="tag">{SEAT_TYPE_LABEL[seat.type]}</span>
         </h2>
         <p className="muted">
-          利用時間は最大{usageMinutes / 60}時間です。利用開始には<strong>店舗のWi-Fiへの接続</strong>が必要です。
+          利用時間は{usageMinutes / 60}時間です（残り10分を切ると1回だけ延長できます）。利用開始には<strong>店舗のWi-Fiへの接続</strong>が必要です。
         </p>
 
-        <span className="ok-line">✓ 店内QRコード読み取り・店舗Wi-Fi接続を確認済み</span>
+        <label>
+          入店コード
+          {scanned ? (
+            <span className="ok-line">✓ 店内QRコードを読み取り済み</span>
+          ) : (
+            <>
+              <input
+                required
+                value={entryToken}
+                placeholder="店内のQRコードを読み取ってください"
+                onChange={(e) => setEntryToken(e.target.value)}
+              />
+              {import.meta.env.DEV ? (
+                <p className="muted">
+                  開発用: バックエンドの <code>npm run prisma:seed</code> が出力する入店URLを開くと読み取り済みになります。
+                </p>
+              ) : null}
+            </>
+          )}
+        </label>
 
         <label>
           人数
@@ -84,7 +105,7 @@ export function CheckInSheet({ seat, storeId, usageMinutes, onClose, onStarted }
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
             キャンセル
           </button>
-          <button type="submit" className="btn primary grow" disabled={busy || !entryToken}>
+          <button type="submit" className="btn primary grow" disabled={busy || !entryToken.trim()}>
             {busy ? '処理中…' : 'この席で利用開始'}
           </button>
         </div>

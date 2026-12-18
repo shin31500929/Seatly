@@ -10,8 +10,8 @@ import { prisma } from './lib/prisma.js';
 import { requireAuth, requireRole, signJwt } from './auth.js';
 import {
   checkEntry,
+  checkStoreWifi,
   storeEntrySettings,
-  storeIdFromQrToken,
   createStoreQrToken,
   isOnStoreNetwork,
   isValidTime,
@@ -20,7 +20,7 @@ import {
 } from './entryAuth.js';
 import { getSocket } from './socket.js';
 import { config } from './config.js';
-import { seatColor } from './domain/sessionRules.js';
+import { seatColor, usageEndsAt } from './domain/sessionRules.js';
 import { adminRouter } from './adminRoutes.js';
 import { expiryReason, finishSession, SessionConflictError, startSession } from './sessionService.js';
 
@@ -34,6 +34,15 @@ const startSchema = z.object({
 });
 
 export const app = express();
+
+/** 画面に渡す利用時間のルール（延長分はセッションごとの extendedMinutes で足す） */
+const sessionLimits = {
+  usageMinutes: config.usageLimitMinutes,
+  awayMinutes: config.awayLimitMinutes,
+  extensionMinutes: config.extensionMinutes,
+  maxExtensions: config.maxExtensions,
+  extendWindowMinutes: config.extendWindowMinutes,
+};
 
 // 店舗Wi-Fiの判定は接続元IPで行う。プロキシ/ロードバランサの背後では TRUST_PROXY を設定して
 // X-Forwarded-For から実際の接続元を取る（未設定のまま背後に置くと全員がプロキシのIPに見える）。
@@ -186,33 +195,7 @@ app.get('/api/sessions/current', requireAuth, async (req, res) => {
   });
   res.json({
     session,
-    limits: { usageMinutes: config.usageLimitMinutes, awayMinutes: config.awayLimitMinutes },
-  });
-});
-
-/**
- * QR読み取り直後の確認。店内QRが正しく、受付時間内で、この端末が店舗Wi-Fiから接続しているかを返す。
- * 結果がOKのときだけ画面で席を選べるようにする（利用開始時にもサーバーで同じ確認をやり直す）。
- */
-app.post('/api/entry/verify', requireAuth, async (req, res) => {
-  const parsed = z.object({ entryToken: z.string().min(1).max(200) }).safeParse(req.body);
-  const storeId = parsed.success ? storeIdFromQrToken(parsed.data.entryToken) : null;
-  const store = storeId ? await prisma.store.findUnique({ where: { id: storeId }, include: { wifiNetworks: true } }) : null;
-  if (!parsed.success || !store) {
-    res.json({ result: 'invalid' });
-    return;
-  }
-  const result = await checkEntry({
-    method: EntryMethod.QR,
-    token: parsed.data.entryToken,
-    store: storeEntrySettings(store),
-    clientIp: req.ip,
-  });
-  res.json({
-    result,
-    ...(result === 'invalid'
-      ? {}
-      : { storeId: store.id, storeName: store.name, entryOpenTime: store.entryOpenTime, entryCloseTime: store.entryCloseTime }),
+    limits: sessionLimits,
   });
 });
 
@@ -332,6 +315,66 @@ app.post('/api/sessions/:sessionId/return', requireAuth, async (req, res) => {
   res.json(updated);
 });
 
+/**
+ * 利用時間の延長。残り extendWindowMinutes 分以下になったら、着席中（離席中は不可）に
+ * 店舗Wi-Fiから接続していれば extensionMinutes 分延長できる（maxExtensions 回まで）。
+ */
+app.post('/api/sessions/:sessionId/extend', requireAuth, async (req, res) => {
+  const sessionId = String(req.params.sessionId);
+  const session = await prisma.session.findUnique({
+    where: { id: sessionId },
+    include: { store: { include: { wifiNetworks: true } } },
+  });
+  if (!session || session.userId !== req.authUser!.id) {
+    res.status(404).json({ message: 'Session not found' });
+    return;
+  }
+  const now = new Date();
+  const expired = expiryReason(session, now);
+  if (expired) {
+    await finishSession(session.id, expired);
+    res.status(409).json({ message: 'Time limit exceeded; seat was released', reason: expired });
+    return;
+  }
+  if (session.state !== SessionState.ACTIVE) {
+    res.status(409).json({ message: session.state === SessionState.AWAY ? 'Return to your seat to extend' : 'Session is no longer active' });
+    return;
+  }
+  if (session.extensionCount >= config.maxExtensions) {
+    res.status(409).json({ message: 'No more extensions' });
+    return;
+  }
+  if (usageEndsAt(session).getTime() - now.getTime() > config.extendWindowMinutes * 60_000) {
+    res.status(409).json({ message: 'Too early to extend' });
+    return;
+  }
+  const wifi = checkStoreWifi(storeEntrySettings(session.store), req.ip);
+  if (wifi !== 'ok') {
+    res.status(403).json({ message: wifi === 'wifi_not_configured' ? 'Store Wi-Fi not configured' : 'Not on store Wi-Fi' });
+    return;
+  }
+
+  // 同時に2回押されても1回分だけ延長する
+  const changed = await prisma.session.updateMany({
+    where: { id: session.id, state: SessionState.ACTIVE, extensionCount: session.extensionCount },
+    data: {
+      extensionCount: { increment: 1 },
+      extendedMinutes: { increment: config.extensionMinutes },
+      // 延長後の終了時刻に向けて、残り10分・5分・終了の通知をもう一度送る
+      notifiedUsage10: false,
+      notifiedUsage5: false,
+      notifiedUsageEnd: false,
+    },
+  });
+  if (changed.count !== 1) {
+    res.status(409).json({ message: 'Session is no longer active' });
+    return;
+  }
+  const updated = await prisma.session.findUniqueOrThrow({ where: { id: session.id } });
+  getSocket().emit('session:extended', { sessionId: session.id });
+  res.json(updated);
+});
+
 app.post('/api/sessions/:sessionId/end', requireAuth, async (req, res) => {
   const sessionId = String(req.params.sessionId);
   const session = await prisma.session.findUnique({ where: { id: sessionId } });
@@ -386,12 +429,13 @@ app.get('/api/staff/stores/:storeId/seats', requireAuth, requireRole(Role.STAFF,
             peopleCount: open.peopleCount,
             startedAt: open.startedAt,
             awayStartedAt: open.awayStartedAt,
+            extendedMinutes: open.extendedMinutes,
             userName: open.user.name,
           }
         : null;
       return { ...seat, color: seatColor(seat.state), session };
     }),
-    limits: { usageMinutes: config.usageLimitMinutes, awayMinutes: config.awayLimitMinutes },
+    limits: sessionLimits,
   });
 });
 
@@ -402,7 +446,7 @@ app.get('/api/staff/dashboard', requireAuth, requireRole(Role.STAFF, Role.ADMIN)
   });
 
   const now = Date.now();
-  const overdue = sessions.filter((s) => now - s.startedAt.getTime() > config.usageLimitMinutes * 60 * 1000).length;
+  const overdue = sessions.filter((s) => now > usageEndsAt(s).getTime()).length;
   const awayCount = sessions.filter((s) => s.state === SessionState.AWAY).length;
   const active = sessions.filter((s) => s.state === SessionState.ACTIVE).length;
 

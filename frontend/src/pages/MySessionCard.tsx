@@ -17,11 +17,14 @@ export function MySessionCard({ current, onChanged, onEnded }: Props) {
   const [error, setError] = useState('');
   const [confirmEnd, setConfirmEnd] = useState(false);
 
-  const usageLeft = new Date(session.startedAt).getTime() + limits.usageMinutes * 60000 - now;
+  const usageLeft = new Date(session.startedAt).getTime() + (limits.usageMinutes + session.extendedMinutes) * 60000 - now;
+  // 残り時間が延長受付に入ったら、着席中なら1回だけ延長できる（店舗Wi-Fi接続はサーバーで確認）
+  const canExtend =
+    session.extensionCount < limits.maxExtensions && usageLeft > 0 && usageLeft <= limits.extendWindowMinutes * 60000;
   const away = session.state === 'AWAY' && session.awayStartedAt;
   const awayLeft = away ? new Date(session.awayStartedAt!).getTime() + limits.awayMinutes * 60000 - now : 0;
 
-  async function act(path: 'leave' | 'return' | 'end') {
+  async function act(path: 'leave' | 'return' | 'end' | 'extend') {
     setBusy(true);
     setError('');
     try {
@@ -54,6 +57,26 @@ export function MySessionCard({ current, onChanged, onEnded }: Props) {
         <Timer label="離席できる残り時間" ms={awayLeft} warnMs={10 * 60000} overLabel="離席時間を超えています。お早めにお戻りください" />
       ) : null}
       <Timer label="利用できる残り時間" ms={usageLeft} warnMs={10 * 60000} overLabel="利用時間を過ぎています。お席の解放をお願いします" />
+      {session.extensionCount > 0 ? (
+        <p className="muted small">利用時間を{formatMinutes(session.extendedMinutes)}延長済みです。</p>
+      ) : null}
+
+      {canExtend && !confirmEnd ? (
+        <div className="extend-box">
+          {away ? (
+            <p className="small">延長するには、席に戻ってから操作してください。</p>
+          ) : (
+            <>
+              <p className="small">
+                店舗Wi-Fiに接続した状態で、利用時間を{formatMinutes(limits.extensionMinutes)}延長できます（{limits.maxExtensions}回まで）。
+              </p>
+              <button className="btn primary" onClick={() => act('extend')} disabled={busy}>
+                {busy ? '処理中…' : `${formatMinutes(limits.extensionMinutes)}延長する`}
+              </button>
+            </>
+          )}
+        </div>
+      ) : null}
 
       {error ? <p className="error" role="alert">{error}</p> : null}
 
@@ -87,6 +110,10 @@ export function MySessionCard({ current, onChanged, onEnded }: Props) {
       )}
     </section>
   );
+}
+
+function formatMinutes(minutes: number): string {
+  return minutes % 60 === 0 ? `${minutes / 60}時間` : `${minutes}分`;
 }
 
 function Timer({ label, ms, warnMs, overLabel }: { label: string; ms: number; warnMs: number; overLabel: string }) {

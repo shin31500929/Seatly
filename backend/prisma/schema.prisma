@@ -119,6 +119,9 @@ model Session {
   notifiedAway10   Boolean      @default(false)
   notifiedAway5    Boolean      @default(false)
   notifiedAwayEnd  Boolean      @default(false)
+  /// 延長した回数と、延長で増えた利用時間（分）
+  extensionCount   Int          @default(0)
+  extendedMinutes  Int          @default(0)
   user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   store            Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
   seat             Seat         @relation(fields: [seatId], references: [id], onDelete: Cascade)

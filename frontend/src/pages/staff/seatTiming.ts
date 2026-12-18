@@ -16,7 +16,7 @@ export function sessionTiming(
   limits: { usageMinutes: number; awayMinutes: number },
   now: number,
 ): Timing {
-  const usageLeft = new Date(session.startedAt).getTime() + limits.usageMinutes * 60_000 - now;
+  const usageLeft = new Date(session.startedAt).getTime() + (limits.usageMinutes + session.extendedMinutes) * 60_000 - now;
   const awayLeft =
     session.state === 'AWAY' && session.awayStartedAt
       ? new Date(session.awayStartedAt).getTime() + limits.awayMinutes * 60_000 - now

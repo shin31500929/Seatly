@@ -30,7 +30,7 @@ export async function runSchedulerTick(now: Date = new Date()): Promise<void> {
   });
 
   for (const session of sessions) {
-    const usageNotice = detectUsageNotice(session.startedAt, now);
+    const usageNotice = detectUsageNotice(session.startedAt, now, session.extendedMinutes);
     const awayNotice = session.awayStartedAt ? detectAwayNotice(session.awayStartedAt, now) : null;
 
     if (usageNotice === 'usage_10' && !session.notifiedUsage10) {

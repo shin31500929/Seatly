@@ -6,4 +6,10 @@ export const config = {
   storeTimeZone: process.env.STORE_TIMEZONE ?? 'Asia/Tokyo',
   usageLimitMinutes: 120,
   awayLimitMinutes: 30,
+  /** 1回の延長で増える利用時間（分） */
+  extensionMinutes: 60,
+  /** 延長できる回数 */
+  maxExtensions: 1,
+  /** 残り時間がこの分数以下になったら延長できる */
+  extendWindowMinutes: 10,
 };
