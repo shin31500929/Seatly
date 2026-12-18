@@ -106,7 +106,7 @@ User(STORE) 0..1---1 Store 1---* WifiNetwork
   - `POST /api/staff/sessions/:id/force-end`（ほかの店舗のセッションは 404）
   - `GET /api/staff/dashboard`
 - 管理画面（管理画面でログインしたトークンだけ。ログイン中の店舗だけ）
-  - `GET /api/admin/store` / `PATCH /api/admin/store`（店舗名）/ `PUT /api/admin/account/password`（`{ currentPassword, newPassword }`）
+  - `GET /api/admin/store` / `PATCH /api/admin/store`（店舗名）/ `DELETE /api/admin/store`（自分の店舗を削除。席・Wi-Fi・店舗アカウントも消え、利用履歴とスタンプは残る。利用中・離席中の席があれば 409 `Store has seats in use`）/ `PUT /api/admin/account/password`（`{ currentPassword, newPassword }`）
   - `GET /api/admin/seats` / `POST /api/admin/seats` / `PATCH /api/admin/seats/:seatId` / `DELETE /api/admin/seats/:seatId`（削除は空席のときだけ。席を消しても利用履歴は残る）
   - `PUT /api/admin/store/layout`（配置図）/ `GET /api/admin/store/seat-qr`（席QR）
   - `GET/PUT /api/admin/store/entry-settings`（受付時間・この店舗のWi-Fi・この端末の接続元IP）

@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import { Prisma, SeatState, SeatType } from '@prisma/client';
+import { Prisma, SeatState, SeatType, SessionState } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from './lib/prisma.js';
@@ -9,7 +9,7 @@ import { createSeatQrToken, isOnStoreNetwork, isValidNetwork, isValidTime, norma
 /**
  * 管理画面用 API（/api/admin 配下）。店舗アカウントが管理画面からログインしたときだけ使え、
  * 扱えるのはそのアカウントの店舗だけ（認証・店舗の特定は app.ts の requireStore('admin')）。
- * - 店舗: 名前の変更、パスワードの変更
+ * - 店舗: 名前の変更、パスワードの変更、店舗の削除（店舗アカウントも一緒に消える）
  * - 座席: 追加・編集・削除（利用中/離席中の席は削除不可）、配置図、席QR
  * - 入店設定: QRの受付時間
  * - 店舗Wi-Fi: 登録・編集・削除（登録したものすべてをこの店舗で使う）
@@ -61,6 +61,28 @@ adminRouter.patch('/store', async (req, res) => {
   ]);
   emitLayoutChanged(id);
   res.json({ id, name: parsed.data.name });
+});
+
+/**
+ * 自分の店舗を削除する。席・セッション・店舗Wi-Fi・店舗アカウントも一緒に消える（元に戻せない）。
+ * 利用中・離席中のお客さまがいるあいだは削除しない。条件付き DELETE なので、同時に利用開始されても消えない。
+ * 利用履歴は席番号・店舗名をコピーして持つので残り、スタンプも残る。
+ */
+adminRouter.delete('/store', async (req, res) => {
+  const id = storeId(req);
+  const deleted = await prisma.store.deleteMany({
+    where: {
+      id,
+      seats: { none: { state: { not: SeatState.VACANT } } },
+      sessions: { none: { state: { in: [SessionState.ACTIVE, SessionState.AWAY] } } },
+    },
+  });
+  if (deleted.count !== 1) {
+    res.status(409).json({ message: 'Store has seats in use' });
+    return;
+  }
+  emitLayoutChanged(id);
+  res.status(204).end();
 });
 
 const passwordSchema = z.object({ currentPassword: z.string().min(1).max(72), newPassword: z.string().min(8).max(72) });

@@ -1,9 +1,9 @@
 import type { SeatType } from '../../types';
 
-/** GET/PUT /api/admin/stores/:id/entry-settings の応答 */
+/** GET/PUT /api/admin/store/entry-settings の応答 */
 export type EntryInfo = {
   storeId: string;
-  /** GET /api/admin/stores/:id/seat-qr only: one QR token per seat */
+  /** GET /api/admin/store/seat-qr only: one QR token per seat */
   seats?: { id: string; code: string; type: SeatType; token: string }[];
   entryOpenTime: string | null;
   entryCloseTime: string | null;

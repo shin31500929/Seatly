@@ -85,6 +85,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   'Invalid registration': '入力内容を確認してください。',
   'Seat code already exists': 'この席番号はすでに使われています。',
   'Seat is in use': '利用中・離席中の席は削除できません。空席になってから削除してください。',
+  'Store has seats in use': '利用中・離席中の席がある店舗は削除できません。全員の利用が終わってから削除してください。',
   Forbidden: 'この操作を行う権限がありません。',
 };
 

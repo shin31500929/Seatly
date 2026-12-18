@@ -154,11 +154,35 @@ describe('store accounts', () => {
     await login('test-store', 'store-pass', 'staff').expect(401);
   });
 
-  it('removes the account with its store', async () => {
-    await prisma.seat.deleteMany();
-    await prisma.store.delete({ where: { id: ctx.store.id } });
+  it('deletes its own store with the seats, Wi-Fi and account, but keeps usage history', async () => {
+    const started = await request(app)
+      .post('/api/sessions/start')
+      .set(as(ctx.customer.token))
+      .send({ storeId: ctx.store.id, seatId: ctx.seat.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createSeatQrToken(ctx.seat.id) })
+      .expect(201);
+    // 利用中の席があるあいだは削除できない
+    expect((await request(app).delete('/api/admin/store').set(as(ctx.admin.token)).expect(409)).body.message).toBe('Store has seats in use');
+    await request(app).delete('/api/admin/store').set(as(ctx.staff.token)).expect(403);
+
+    await request(app).post(`/api/sessions/${started.body.id}/end`).set(as(ctx.customer.token)).expect(200);
+    const other = await prisma.store.create({ data: { name: '別店', layoutJson: '{}' } });
+    await request(app).delete('/api/admin/store').set(as(ctx.admin.token)).expect(204);
+
+    expect(await prisma.store.findMany({ select: { id: true } })).toEqual([{ id: other.id }]);
+    expect(await prisma.seat.count({ where: { storeId: ctx.store.id } })).toBe(0);
+    expect(await prisma.wifiNetwork.count()).toBe(0);
     expect(await prisma.user.findUnique({ where: { id: ctx.account.id } })).toBeNull();
-    await request(app).get('/api/staff/seats').set(as(ctx.staff.token)).expect(403);
+    expect(emit).toHaveBeenCalledWith('store:layout-changed', { storeId: ctx.store.id });
+    await request(app).get('/api/admin/store').set(as(ctx.admin.token)).expect(403);
+    await request(app).post('/api/auth/login').send({ loginId: 'test-store', password: 'store-pass', portal: 'admin' }).expect(401);
+    const history = await request(app).get('/api/history/me').set(as(ctx.customer.token)).expect(200);
+    expect(history.body).toHaveLength(1);
+    expect(history.body[0]).toMatchObject({ seatCode: 'A1', storeName: 'テスト店', sessionId: null });
+  });
+
+  it('refuses to delete the store while a seat is away', async () => {
+    await prisma.seat.update({ where: { id: ctx.seat.id }, data: { state: 'AWAY' } });
+    await request(app).delete('/api/admin/store').set(as(ctx.admin.token)).expect(409);
   });
 });
 
