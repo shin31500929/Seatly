@@ -3,11 +3,11 @@ import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
 import rateLimit from 'express-rate-limit';
-import { EntryMethod, Gender, Role, SeatState, SessionState } from '@prisma/client';
+import { EntryMethod, Gender, Prisma, Role, SeatState, SessionState } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from './lib/prisma.js';
-import { requireAuth, requireRole, signJwt } from './auth.js';
+import { requireAuth, requireStore, signJwt } from './auth.js';
 import { customerCredentialsSchema, displayName, nameKey } from './customerAuth.js';
 import {
   checkEntry,
@@ -105,7 +105,7 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
   const user = await prisma.user.create({
     data: { name: displayName(parsed.data.name), nameKey: key, birthDate: parsed.data.birthDate, role: Role.USER },
   });
-  const token = signJwt({ id: user.id, role: user.role, email: user.email, name: user.name });
+  const token = signJwt({ id: user.id, role: user.role, name: user.name, portal: 'user' });
   res.status(201).json({ token, role: user.role, name: user.name });
 });
 
@@ -121,22 +121,26 @@ app.post('/api/auth/customer-login', authLimiter, async (req, res) => {
     res.status(401).json({ message: 'Invalid customer credentials' });
     return;
   }
-  const token = signJwt({ id: user.id, role: user.role, email: user.email, name: user.name });
+  const token = signJwt({ id: user.id, role: user.role, name: user.name, portal: 'user' });
   res.json({ token, role: user.role, name: user.name });
 });
 
-const PORTAL_ROLES: Record<'user' | 'staff' | 'admin', Role[]> = {
-  user: [Role.USER],
-  staff: [Role.STAFF],
-  admin: [Role.ADMIN],
-};
+const loginIdSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .regex(/^[a-z0-9._-]{3,32}$/, '半角英数字と . _ - で3〜32文字');
+const storePasswordSchema = z.string().min(8).max(72);
 
+/**
+ * 店舗アカウントのログイン（ID＋パスワード）。店員画面・管理画面のどちらからでも同じアカウントで入れる。
+ * トークンにはどちらの画面から入ったかを入れ、店員画面のトークンでは管理画面のAPIを使えないようにする。
+ */
 app.post('/api/auth/login', authLimiter, async (req, res) => {
   const schema = z.object({
-    email: z.string().email(),
-    password: z.string().min(8),
-    /** どのログイン画面から来たか。省略時は役割を問わない（後方互換） */
-    portal: z.enum(['user', 'staff', 'admin']).optional(),
+    loginId: z.string().trim().toLowerCase().min(1).max(32),
+    password: z.string().min(1).max(72),
+    portal: z.enum(['staff', 'admin']),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) {
@@ -144,28 +148,55 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
     return;
   }
 
-  const user = await prisma.user.findUnique({ where: { email: parsed.data.email.trim().toLowerCase() } });
-  if (!user) {
+  const user = await prisma.user.findUnique({ where: { loginId: parsed.data.loginId } });
+  const ok = user?.passwordHash != null && (await bcrypt.compare(parsed.data.password, user.passwordHash));
+  if (!user || !ok || user.role !== Role.STORE || !user.storeId) {
     res.status(401).json({ message: 'Invalid credentials' });
     return;
   }
 
-  const ok = user.passwordHash !== null && (await bcrypt.compare(parsed.data.password, user.passwordHash));
-  if (!ok) {
-    res.status(401).json({ message: 'Invalid credentials' });
+  const token = signJwt({ id: user.id, role: user.role, name: user.name, portal: parsed.data.portal });
+  res.json({ token, role: user.role, name: user.name, portal: parsed.data.portal });
+});
+
+/** 店舗アカウントの新規作成。店舗（名前）とその店舗のアカウント（ID＋パスワード）を同時に作り、管理画面にログインした状態で返す。 */
+app.post('/api/auth/store-signup', authLimiter, async (req, res) => {
+  const schema = z.object({
+    storeName: z.string().trim().min(1).max(40),
+    loginId: loginIdSchema,
+    password: storePasswordSchema,
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: 'Invalid input', issues: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`) });
     return;
   }
-
-  // 利用者・店員・管理者はそれぞれ専用のログイン画面から入る。
-  // パスワードが正しいときだけ判定するので、役割の有無を第三者に漏らさない。
-  const portal = parsed.data.portal;
-  if (portal && !PORTAL_ROLES[portal].includes(user.role)) {
-    res.status(403).json({ message: 'Wrong login page', role: user.role });
+  const { storeName, loginId, password } = parsed.data;
+  if (await prisma.user.findUnique({ where: { loginId } })) {
+    res.status(409).json({ message: 'ID already used' });
     return;
   }
-
-  const token = signJwt({ id: user.id, role: user.role, email: user.email, name: user.name });
-  res.json({ token, role: user.role, name: user.name });
+  const passwordHash = await bcrypt.hash(password, 10);
+  try {
+    const store = await prisma.store.create({
+      data: {
+        name: storeName,
+        layoutJson: JSON.stringify({ width: 360, height: 400 }),
+        account: { create: { loginId, passwordHash, name: storeName, role: Role.STORE } },
+      },
+      include: { account: true },
+    });
+    const user = store.account!;
+    const token = signJwt({ id: user.id, role: user.role, name: user.name, portal: 'admin' });
+    res.status(201).json({ token, role: user.role, name: user.name, portal: 'admin' });
+  } catch (error) {
+    // 同時に同じIDで作られた場合
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      res.status(409).json({ message: 'ID already used' });
+      return;
+    }
+    throw error;
+  }
 });
 
 app.get('/api/stores', requireAuth, async (_req, res) => {
@@ -421,22 +452,17 @@ app.post('/api/sessions/:sessionId/end', requireAuth, async (req, res) => {
   res.json({ ...result.session, stamp: result.stamp });
 });
 
-/** 店員の担当店舗。未設定なら 409 を返して undefined。 */
-async function staffStore(req: Request, res: Response) {
-  const me = await prisma.user.findUnique({ where: { id: req.authUser!.id }, select: { store: true } });
-  if (!me?.store) {
-    res.status(409).json({ message: 'No store assigned' });
-    return undefined;
-  }
-  return me.store;
+/** 座席モニター（強制解放を含む）は店員画面と管理画面の両方で使う。 */
+const seatMonitorAccess = [requireAuth, requireStore('staff', 'admin')];
+
+async function myStore(req: Request) {
+  return prisma.store.findUniqueOrThrow({ where: { id: req.storeId! } });
 }
 
-app.post('/api/staff/sessions/:sessionId/force-end', requireAuth, requireRole(Role.STAFF), async (req, res) => {
-  const store = await staffStore(req, res);
-  if (!store) return;
+app.post('/api/staff/sessions/:sessionId/force-end', ...seatMonitorAccess, async (req, res) => {
   const sessionId = String(req.params.sessionId);
-  // 担当店舗以外のセッションは存在しないものとして扱う
-  const target = await prisma.session.findFirst({ where: { id: sessionId, storeId: store.id }, select: { id: true } });
+  // ほかの店舗のセッションは存在しないものとして扱う
+  const target = await prisma.session.findFirst({ where: { id: sessionId, storeId: req.storeId }, select: { id: true } });
   const result = target ? await finishSession(sessionId, 'staff') : null;
   if (!result) {
     res.status(404).json({ message: 'Session not found' });
@@ -445,10 +471,9 @@ app.post('/api/staff/sessions/:sessionId/force-end', requireAuth, requireRole(Ro
   res.json(result.session);
 });
 
-// 店員用の座席一覧（担当店舗のみ）：各席の利用中セッション（強制解放に必要なID・経過時間・利用者名）を含める
-app.get('/api/staff/seats', requireAuth, requireRole(Role.STAFF), async (req, res) => {
-  const store = await staffStore(req, res);
-  if (!store) return;
+// 座席モニター（ログイン中の店舗のみ）：各席の利用中セッション（強制解放に必要なID・経過時間・利用者名）を含める
+app.get('/api/staff/seats', ...seatMonitorAccess, async (req, res) => {
+  const store = await myStore(req);
   const storeId = store.id;
   const seats = await prisma.seat.findMany({
     where: { storeId },
@@ -486,9 +511,8 @@ app.get('/api/staff/seats', requireAuth, requireRole(Role.STAFF), async (req, re
   });
 });
 
-app.get('/api/staff/dashboard', requireAuth, requireRole(Role.STAFF), async (req, res) => {
-  const store = await staffStore(req, res);
-  if (!store) return;
+app.get('/api/staff/dashboard', ...seatMonitorAccess, async (req, res) => {
+  const store = await myStore(req);
   const sessions = await prisma.session.findMany({
     where: { storeId: store.id, state: { in: [SessionState.ACTIVE, SessionState.AWAY] } },
     include: { seat: true },
@@ -512,76 +536,7 @@ app.get('/api/staff/dashboard', requireAuth, requireRole(Role.STAFF), async (req
   });
 });
 
-app.get('/api/admin/stores/:storeId/entry-settings', requireAuth, requireRole(Role.ADMIN), async (req, res) => {
-  const storeId = String(req.params.storeId);
-  const store = await prisma.store.findUnique({ where: { id: storeId }, include: { wifiNetworks: true } });
-  if (!store) {
-    res.status(404).json({ message: 'Store not found' });
-    return;
-  }
-  res.json({ storeId: store.id, ...entrySettingsPayload(store, req.ip) });
-});
-
-function entrySettingsPayload(
-  store: {
-    entryOpenTime: string | null;
-    entryCloseTime: string | null;
-    wifiNetworks: { id: string; name: string; addresses: string }[];
-  },
-  clientIp: string | undefined,
-) {
-  const wifi = [...store.wifiNetworks].sort((a, b) => a.name.localeCompare(b.name, 'ja'));
-  return {
-    entryOpenTime: store.entryOpenTime,
-    entryCloseTime: store.entryCloseTime,
-    wifiNetworks: wifi.map((w) => ({ id: w.id, name: w.name })),
-    // 設定作業用: この端末の接続元IPと、選択中の店舗Wi-Fiのどれから接続しているか
-    clientIp: clientIp ? normalizeIp(clientIp) : null,
-    clientWifiName: wifi.find((w) => isOnStoreNetwork(clientIp, splitNetworks(w.addresses)))?.name ?? null,
-  };
-}
-
-const entrySettingsSchema = z
-  .object({
-    entryOpenTime: z.string().refine(isValidTime, 'HH:MM').nullable(),
-    entryCloseTime: z.string().refine(isValidTime, 'HH:MM').nullable(),
-    wifiIds: z.array(z.string().min(1)).max(50),
-  })
-  .refine((v) => (v.entryOpenTime === null) === (v.entryCloseTime === null), {
-    message: '開始・終了は両方指定するか、両方空にしてください',
-  });
-
-app.put('/api/admin/stores/:storeId/entry-settings', requireAuth, requireRole(Role.ADMIN), async (req, res) => {
-  const storeId = String(req.params.storeId);
-  const parsed = entrySettingsSchema.safeParse(req.body);
-  if (!parsed.success) {
-    res.status(400).json({ message: 'Invalid entry settings', issues: parsed.error.issues.map((i) => i.message) });
-    return;
-  }
-  const exists = await prisma.store.findUnique({ where: { id: storeId } });
-  if (!exists) {
-    res.status(404).json({ message: 'Store not found' });
-    return;
-  }
-  const wifiIds = [...new Set(parsed.data.wifiIds)];
-  const found = await prisma.wifiNetwork.count({ where: { id: { in: wifiIds } } });
-  if (found !== wifiIds.length) {
-    res.status(400).json({ message: 'Unknown Wi-Fi' });
-    return;
-  }
-  const store = await prisma.store.update({
-    where: { id: storeId },
-    data: {
-      entryOpenTime: parsed.data.entryOpenTime,
-      entryCloseTime: parsed.data.entryCloseTime,
-      wifiNetworks: { set: wifiIds.map((id) => ({ id })) },
-    },
-    include: { wifiNetworks: true },
-  });
-  res.json({ storeId: store.id, ...entrySettingsPayload(store, req.ip) });
-});
-
-app.use('/api/admin', requireAuth, requireRole(Role.ADMIN), adminRouter);
+app.use('/api/admin', requireAuth, requireStore('admin'), adminRouter);
 
 app.get('/api/stamps/me', requireAuth, async (req, res) => {
   const stamps = await prisma.stampAcquisition.findMany({

@@ -17,9 +17,9 @@ async function reset() {
   await prisma.usageHistory.deleteMany();
   await prisma.session.deleteMany();
   await prisma.seat.deleteMany();
-  await prisma.store.deleteMany();
   await prisma.wifiNetwork.deleteMany();
   await prisma.user.deleteMany();
+  await prisma.store.deleteMany();
   await prisma.stampDesign.deleteMany();
 }
 
@@ -30,16 +30,16 @@ async function setup() {
     data: { name: 'テスト店', layoutJson: '{}', wifiNetworks: { create: { name: 'テストWi-Fi', addresses: '127.0.0.1,::1' } } },
   });
   const seat = await prisma.seat.create({ data: { storeId: store.id, code: 'A1', type: SeatType.COUNTER, x: 0, y: 0 } });
-  const mk = async (email: string, role: Role, storeId?: string) => {
-    const user = await prisma.user.create({ data: { email, passwordHash: 'x', name: email.split('@')[0], role, storeId } });
-    return { user, token: signJwt({ id: user.id, role, email, name: user.name }) };
-  };
+  const passwordHash = await bcrypt.hash('store-pass', 4);
+  const account = await prisma.user.create({ data: { loginId: 'test-store', passwordHash, name: 'テスト店', role: Role.STORE, storeId: store.id } });
+  const customer = await prisma.user.create({ data: { name: '山田' } });
   return {
     store,
     seat,
-    customer: await mk('c@test.local', Role.USER),
-    staff: await mk('s@test.local', Role.STAFF, store.id),
-    admin: await mk('a@test.local', Role.ADMIN),
+    account,
+    customer: { user: customer, token: signJwt({ id: customer.id, role: Role.USER, name: customer.name, portal: 'user' }) },
+    admin: { token: signJwt({ id: account.id, role: Role.STORE, name: account.name, portal: 'admin' }) },
+    staff: { token: signJwt({ id: account.id, role: Role.STORE, name: account.name, portal: 'staff' }) },
   };
 }
 
@@ -59,7 +59,7 @@ describe('customer sign-up and login (full name + birth date)', () => {
     const res = await register({ ...hanako, name: ' 山田　花子 ' }).expect(201);
     expect(res.body).toMatchObject({ role: 'USER', name: '山田 花子' });
     const saved = await prisma.user.findFirstOrThrow({ where: { nameKey: '山田花子' } });
-    expect(saved).toMatchObject({ email: null, passwordHash: null, birthDate: '1990-04-01' });
+    expect(saved).toMatchObject({ loginId: null, passwordHash: null, birthDate: '1990-04-01', role: 'USER' });
     // 空白や全角/半角の違いは同じ名前として扱う
     const again = await login({ ...hanako, name: '山田花子' }).expect(200);
     await request(app).get('/api/sessions/current').set(as(again.body.token)).expect(200);
@@ -86,79 +86,115 @@ describe('customer sign-up and login (full name + birth date)', () => {
     await login({ name: '', birthDate: 'x' }).expect(401);
   });
 
-  it('does not let staff log in through the customer page', async () => {
-    await prisma.user.update({ where: { id: ctx.staff.user.id }, data: { nameKey: '店員', birthDate: '1990-01-01' } });
-    await login({ name: '店員', birthDate: '1990-01-01' }).expect(401);
+  it('does not let a store account log in through the customer page', async () => {
+    await prisma.user.update({ where: { id: ctx.account.id }, data: { nameKey: 'テスト店', birthDate: '1990-01-01' } });
+    await login({ name: 'テスト店', birthDate: '1990-01-01' }).expect(401);
   });
 
-  it('does not give customers a password or a staff role', async () => {
-    await register(hanako).expect(201);
-    const user = await prisma.user.findFirstOrThrow({ where: { nameKey: '山田花子' } });
-    const patch = (body: object) => request(app).patch(`/api/admin/users/${user.id}`).set(as(ctx.admin.token)).send(body);
-    await patch({ password: 'long-password' }).expect(400);
-    expect((await patch({ role: 'STAFF' }).expect(400)).body.message).toBe('Customer account has no email');
-    await patch({ name: '佐藤 花子' }).expect(200);
-    await login({ name: '佐藤花子', birthDate: hanako.birthDate }).expect(200);
+  it('does not let customers into the staff or admin screens', async () => {
+    await request(app).get('/api/staff/seats').set(as(ctx.customer.token)).expect(403);
+    await request(app).get('/api/admin/store').set(as(ctx.customer.token)).expect(403);
+    await request(app).get('/api/admin/store').expect(401);
   });
 });
 
-describe('admin: stores and seats', () => {
-  it('is admin only', async () => {
-    await request(app).post('/api/admin/stores').set(as(ctx.staff.token)).send({ name: '新店' }).expect(403);
-    await request(app).get('/api/admin/users').set(as(ctx.customer.token)).expect(403);
-    await request(app).get('/api/admin/users').expect(401);
-  });
+describe('store accounts', () => {
+  const signup = (body: object) => request(app).post('/api/auth/store-signup').send(body);
+  const login = (loginId: string, password: string, portal: string) => request(app).post('/api/auth/login').send({ loginId, password, portal });
 
-  it('creates, renames and deletes an empty store', async () => {
-    const created = await request(app).post('/api/admin/stores').set(as(ctx.admin.token)).send({ name: '新宿店' }).expect(201);
-    await request(app).patch(`/api/admin/stores/${created.body.id}`).set(as(ctx.admin.token)).send({ name: '新宿南口店' }).expect(200);
+  it('creates a store and its one account together, logged in to the admin screen', async () => {
+    const res = await signup({ storeName: '新宿店', loginId: 'Shinjuku', password: 'shinjuku-pass' }).expect(201);
+    expect(res.body).toMatchObject({ role: 'STORE', name: '新宿店', portal: 'admin' });
+    const store = await request(app).get('/api/admin/store').set(as(res.body.token)).expect(200);
+    expect(store.body).toMatchObject({ name: '新宿店', loginId: 'shinjuku' });
+    // 新しい店舗は席もWi-Fiもない（Wi-Fiを登録するまでチェックイン不可）
+    expect(await prisma.seat.count({ where: { storeId: store.body.id } })).toBe(0);
+    expect(await prisma.wifiNetwork.count({ where: { storeId: store.body.id } })).toBe(0);
+    // お客さまの店舗一覧にも出る
     const list = await request(app).get('/api/stores').set(as(ctx.customer.token)).expect(200);
-    expect(list.body.map((s: { name: string }) => s.name)).toContain('新宿南口店');
-    // 新しい店舗は店舗Wi-Fi未登録＝チェックイン不可の状態で作られる
-    const saved = await prisma.store.findUniqueOrThrow({ where: { id: created.body.id } });
-    const wifi = await prisma.wifiNetwork.count({ where: { stores: { some: { id: saved.id } } } });
-    expect(wifi).toBe(0);
-    await request(app).delete(`/api/admin/stores/${created.body.id}`).set(as(ctx.admin.token)).expect(204);
+    expect(list.body.map((s: { name: string }) => s.name)).toContain('新宿店');
   });
 
-  it('refuses to delete a store that still has seats', async () => {
-    await request(app).delete(`/api/admin/stores/${ctx.store.id}`).set(as(ctx.admin.token)).expect(409);
+  it('refuses a used ID and bad input', async () => {
+    expect((await signup({ storeName: '別店', loginId: 'test-store', password: 'long-password' }).expect(409)).body.message).toBe('ID already used');
+    await signup({ storeName: '', loginId: 'abc', password: 'long-password' }).expect(400);
+    await signup({ storeName: '店', loginId: 'a b', password: 'long-password' }).expect(400);
+    await signup({ storeName: '店', loginId: 'ab', password: 'long-password' }).expect(400);
+    await signup({ storeName: '店', loginId: 'abc', password: 'short' }).expect(400);
+    expect(await prisma.store.count()).toBe(1);
   });
 
+  it('logs the same account in to both the staff and the admin screen', async () => {
+    const staff = await login('test-store', 'store-pass', 'staff').expect(200);
+    expect(staff.body).toMatchObject({ role: 'STORE', name: 'テスト店', portal: 'staff' });
+    const admin = await login('TEST-STORE', 'store-pass', 'admin').expect(200);
+    expect(admin.body.portal).toBe('admin');
+    await request(app).get('/api/staff/seats').set(as(staff.body.token)).expect(200);
+    await request(app).get('/api/admin/store').set(as(staff.body.token)).expect(403);
+    await request(app).get('/api/admin/store').set(as(admin.body.token)).expect(200);
+  });
+
+  it('refuses a wrong password, unknown IDs and customers', async () => {
+    const res = await login('test-store', 'wrong-pass', 'admin').expect(401);
+    expect(res.body.token).toBeUndefined();
+    await login('nobody', 'store-pass', 'staff').expect(401);
+    await request(app).post('/api/auth/login').send({ loginId: 'test-store', password: 'store-pass', portal: 'user' }).expect(400);
+  });
+
+  it('renames the store (and the account) and changes the password', async () => {
+    await request(app).patch('/api/admin/store').set(as(ctx.admin.token)).send({ name: '渋谷南口店' }).expect(200);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: ctx.account.id } })).name).toBe('渋谷南口店');
+    expect(emit).toHaveBeenCalledWith('store:layout-changed', { storeId: ctx.store.id });
+
+    const url = '/api/admin/account/password';
+    await request(app).put(url).set(as(ctx.admin.token)).send({ currentPassword: 'nope', newPassword: 'new-store-pass' }).expect(400);
+    await request(app).put(url).set(as(ctx.admin.token)).send({ currentPassword: 'store-pass', newPassword: 'short' }).expect(400);
+    await request(app).put(url).set(as(ctx.admin.token)).send({ currentPassword: 'store-pass', newPassword: 'new-store-pass' }).expect(204);
+    await login('test-store', 'new-store-pass', 'staff').expect(200);
+    await login('test-store', 'store-pass', 'staff').expect(401);
+  });
+
+  it('removes the account with its store', async () => {
+    await prisma.seat.deleteMany();
+    await prisma.store.delete({ where: { id: ctx.store.id } });
+    expect(await prisma.user.findUnique({ where: { id: ctx.account.id } })).toBeNull();
+    await request(app).get('/api/staff/seats').set(as(ctx.staff.token)).expect(403);
+  });
+});
+
+describe('admin: seats of the own store', () => {
   it('adds, edits and deletes seats and tells clients to reload the map', async () => {
-    const created = await request(app)
-      .post(`/api/admin/stores/${ctx.store.id}/seats`)
-      .set(as(ctx.admin.token))
-      .send({ code: 'S-01', type: 'TABLE', x: 120, y: 60 })
-      .expect(201);
-    expect(created.body).toMatchObject({ code: 'S-01', state: 'VACANT' });
+    const created = await request(app).post('/api/admin/seats').set(as(ctx.admin.token)).send({ code: 'S-01', type: 'TABLE', x: 120, y: 60 }).expect(201);
+    expect(created.body).toMatchObject({ code: 'S-01', state: 'VACANT', storeId: ctx.store.id });
     expect(emit).toHaveBeenCalledWith('store:layout-changed', { storeId: ctx.store.id });
 
     await request(app).patch(`/api/admin/seats/${created.body.id}`).set(as(ctx.admin.token)).send({ x: 200 }).expect(200);
     await request(app).patch(`/api/admin/seats/${created.body.id}`).set(as(ctx.admin.token)).send({ code: 'A1' }).expect(409);
-    await request(app)
-      .post(`/api/admin/stores/${ctx.store.id}/seats`)
-      .set(as(ctx.admin.token))
-      .send({ code: 'A1', type: 'COUNTER', x: 0, y: 0 })
-      .expect(409);
-    await request(app)
-      .post(`/api/admin/stores/${ctx.store.id}/seats`)
-      .set(as(ctx.admin.token))
-      .send({ code: 'bad code!', type: 'COUNTER', x: 0, y: 0 })
-      .expect(400);
+    await request(app).post('/api/admin/seats').set(as(ctx.admin.token)).send({ code: 'A1', type: 'COUNTER', x: 0, y: 0 }).expect(409);
+    await request(app).post('/api/admin/seats').set(as(ctx.admin.token)).send({ code: 'bad code!', type: 'COUNTER', x: 0, y: 0 }).expect(400);
+
+    const list = await request(app).get('/api/admin/seats').set(as(ctx.admin.token)).expect(200);
+    expect(list.body.map((s: { code: string }) => s.code)).toEqual(['A1', 'S-01']);
 
     await request(app).delete(`/api/admin/seats/${created.body.id}`).set(as(ctx.admin.token)).expect(204);
     expect(await prisma.seat.count({ where: { storeId: ctx.store.id } })).toBe(1);
   });
 
+  it('cannot touch the seats of another store', async () => {
+    const other = await prisma.store.create({ data: { name: '別店', layoutJson: '{}' } });
+    const foreign = await prisma.seat.create({ data: { storeId: other.id, code: 'Z1', type: SeatType.COUNTER, x: 0, y: 0 } });
+    await request(app).patch(`/api/admin/seats/${foreign.id}`).set(as(ctx.admin.token)).send({ x: 99 }).expect(404);
+    await request(app).delete(`/api/admin/seats/${foreign.id}`).set(as(ctx.admin.token)).expect(404);
+    expect(await prisma.seat.findUnique({ where: { id: foreign.id } })).toMatchObject({ x: 0 });
+  });
+
   it('saves the floor plan: floor size and every seat position at once, even for occupied seats', async () => {
     await prisma.store.update({ where: { id: ctx.store.id }, data: { layoutJson: JSON.stringify({ width: 360, height: 640, bg: '/x.svg' }) } });
     const b = await prisma.seat.create({ data: { storeId: ctx.store.id, code: 'B1', type: SeatType.TABLE, x: 60, y: 0, state: 'IN_USE' } });
-    const url = `/api/admin/stores/${ctx.store.id}/layout`;
+    const url = '/api/admin/store/layout';
     const body = { width: 400, height: 300, seats: [{ id: ctx.seat.id, x: 16, y: 200 }, { id: b.id, x: 320, y: 24 }] };
 
     await request(app).put(url).set(as(ctx.staff.token)).send(body).expect(403);
-    await request(app).put(url).set(as(ctx.admin.token)).send(body).expect(200);
     emit.mockClear();
     await request(app).put(url).set(as(ctx.admin.token)).send(body).expect(200);
     expect(emit).toHaveBeenCalledWith('store:layout-changed', { storeId: ctx.store.id });
@@ -173,7 +209,6 @@ describe('admin: stores and seats', () => {
     await request(app).put(url).set(as(ctx.admin.token)).send({ ...body, seats: [{ id: foreign.id, x: 0, y: 0 }] }).expect(400);
     await request(app).put(url).set(as(ctx.admin.token)).send({ ...body, seats: [{ id: b.id, x: 500, y: 0 }] }).expect(400);
     await request(app).put(url).set(as(ctx.admin.token)).send({ ...body, width: 50 }).expect(400);
-    await request(app).put(`/api/admin/stores/nope/layout`).set(as(ctx.admin.token)).send(body).expect(404);
     expect(await prisma.seat.findUnique({ where: { id: foreign.id } })).toMatchObject({ x: 0, y: 0 });
   });
 
@@ -194,102 +229,10 @@ describe('admin: stores and seats', () => {
   });
 });
 
-describe('admin: accounts', () => {
-  it('lists accounts with admins and staff first, and searches', async () => {
-    const all = await request(app).get('/api/admin/users').set(as(ctx.admin.token)).expect(200);
-    expect(all.body.map((u: { role: string }) => u.role)).toEqual(['ADMIN', 'STAFF', 'USER']);
-    expect(all.body[0]).not.toHaveProperty('passwordHash');
-    const found = await request(app).get('/api/admin/users?q=s%40test').set(as(ctx.admin.token)).expect(200);
-    expect(found.body.map((u: { email: string }) => u.email)).toEqual(['s@test.local']);
-  });
-
-  it('creates a staff account that can log in', async () => {
-    await request(app)
-      .post('/api/admin/users')
-      .set(as(ctx.admin.token))
-      .send({ name: '新人', email: 'new@test.local', password: 'staff-pass', role: 'STAFF' })
-      .expect(201);
-    const login = await request(app).post('/api/auth/login').send({ email: 'new@test.local', password: 'staff-pass' }).expect(200);
-    expect(login.body.role).toBe('STAFF');
-    await request(app)
-      .post('/api/admin/users')
-      .set(as(ctx.admin.token))
-      .send({ name: '重複', email: 'new@test.local', password: 'staff-pass', role: 'STAFF' })
-      .expect(409);
-  });
-
-  it('assigns a store to staff accounts only', async () => {
-    const created = await request(app)
-      .post('/api/admin/users')
-      .set(as(ctx.admin.token))
-      .send({ name: '新人', email: 'new@test.local', password: 'staff-pass', role: 'STAFF', storeId: ctx.store.id })
-      .expect(201);
-    expect(created.body.store).toEqual({ id: ctx.store.id, name: 'テスト店' });
-    const url = `/api/admin/users/${created.body.id}`;
-    expect((await request(app).patch(url).set(as(ctx.admin.token)).send({ storeId: null }).expect(200)).body.store).toBeNull();
-    await request(app).patch(url).set(as(ctx.admin.token)).send({ storeId: 'nope' }).expect(400);
-    await request(app).patch(`/api/admin/users/${ctx.admin.user.id}`).set(as(ctx.admin.token)).send({ storeId: ctx.store.id }).expect(400);
-    // 店員でなくなったら担当店舗も外れる
-    await request(app).patch(`/api/admin/users/${ctx.staff.user.id}`).set(as(ctx.admin.token)).send({ role: 'ADMIN' }).expect(200);
-    expect((await prisma.user.findUniqueOrThrow({ where: { id: ctx.staff.user.id } })).storeId).toBeNull();
-  });
-
-  it('takes away staff access at once when the role is removed', async () => {
-    await request(app).get('/api/staff/seats').set(as(ctx.staff.token)).expect(200);
-    await request(app).patch(`/api/admin/users/${ctx.staff.user.id}`).set(as(ctx.admin.token)).send({ role: 'USER' }).expect(200);
-    // 同じトークンのままでも、DB の権限で判定されるので店員 API は使えなくなる
-    await request(app).get('/api/staff/seats').set(as(ctx.staff.token)).expect(403);
-  });
-
-  it('resets a password and refuses to demote yourself', async () => {
-    await request(app).patch(`/api/admin/users/${ctx.customer.user.id}`).set(as(ctx.admin.token)).send({ password: 'new-password' }).expect(200);
-    await request(app).post('/api/auth/login').send({ email: 'c@test.local', password: 'new-password' }).expect(200);
-    await request(app).patch(`/api/admin/users/${ctx.admin.user.id}`).set(as(ctx.admin.token)).send({ role: 'STAFF' }).expect(400);
-    await request(app).patch(`/api/admin/users/${ctx.admin.user.id}`).set(as(ctx.admin.token)).send({ name: '店長' }).expect(200);
-  });
-});
-
-describe('role-specific login pages', () => {
-  beforeEach(async () => {
-    const hash = await bcrypt.hash('login-pass', 4);
-    await prisma.user.updateMany({ data: { passwordHash: hash } });
-  });
-  const login = (email: string, portal?: string) =>
-    request(app).post('/api/auth/login').send({ email, password: 'login-pass', portal });
-
-  it('lets each role in only through its own page', async () => {
-    await login('c@test.local', 'user').expect(200);
-    await login('s@test.local', 'staff').expect(200);
-    await login('a@test.local', 'admin').expect(200);
-
-    const adminOnStaffPage = await login('a@test.local', 'staff').expect(403);
-    expect(adminOnStaffPage.body).toMatchObject({ message: 'Wrong login page', role: 'ADMIN' });
-
-    const wrong = await login('s@test.local', 'user').expect(403);
-    expect(wrong.body).toMatchObject({ message: 'Wrong login page', role: 'STAFF' });
-    expect(wrong.body.token).toBeUndefined();
-    await login('c@test.local', 'staff').expect(403);
-    await login('c@test.local', 'admin').expect(403);
-    await login('s@test.local', 'admin').expect(403);
-  });
-
-  it('does not reveal the role when the password is wrong', async () => {
-    const res = await request(app)
-      .post('/api/auth/login')
-      .send({ email: 's@test.local', password: 'wrong-pass', portal: 'user' })
-      .expect(401);
-    expect(res.body.role).toBeUndefined();
-  });
-
-  it('still accepts logins that name no page', async () => {
-    await login('s@test.local').expect(200);
-  });
-});
-
-describe('admin Wi-Fi registry', () => {
+describe('admin: Wi-Fi of the own store', () => {
   const url = '/api/admin/wifi';
 
-  it('registers, edits and deletes a Wi-Fi, and shows which stores use it', async () => {
+  it('registers, edits and deletes a Wi-Fi used by this store', async () => {
     const created = await request(app)
       .post(url)
       .set(as(ctx.admin.token))
@@ -297,35 +240,31 @@ describe('admin Wi-Fi registry', () => {
       .expect(201);
     expect(created.body).toMatchObject({ name: 'Seatly_Shibuya', addresses: ['203.0.113.5', '2001:db8:1::/48'], includesClient: false });
 
-    await request(app)
-      .put(`/api/admin/stores/${ctx.store.id}/entry-settings`)
-      .set(as(ctx.admin.token))
-      .send({ entryOpenTime: null, entryCloseTime: null, wifiIds: [created.body.id] })
-      .expect(200);
-
-    await request(app)
-      .patch(`${url}/${created.body.id}`)
-      .set(as(ctx.admin.token))
-      .send({ name: 'Seatly_Shibuya_5G', addresses: ['127.0.0.1'] })
-      .expect(200);
+    await request(app).patch(`${url}/${created.body.id}`).set(as(ctx.admin.token)).send({ name: 'Seatly_Shibuya_5G', addresses: ['10.1.0.0/16'] }).expect(200);
 
     const list = await request(app).get(url).set(as(ctx.admin.token)).expect(200);
-    const item = list.body.networks.find((n: { id: string }) => n.id === created.body.id);
-    expect(item).toMatchObject({ name: 'Seatly_Shibuya_5G', addresses: ['127.0.0.1'], includesClient: true });
-    expect(item.stores).toEqual([{ id: ctx.store.id, name: 'テスト店' }]);
+    expect(list.body.networks.map((n: { name: string }) => n.name)).toEqual(['Seatly_Shibuya_5G', 'テストWi-Fi']);
     expect(list.body.clientIp).toBe('127.0.0.1');
+    const settings = await request(app).get('/api/admin/store/entry-settings').set(as(ctx.admin.token)).expect(200);
+    expect(settings.body.wifiNetworks.map((n: { name: string }) => n.name)).toEqual(['Seatly_Shibuya_5G', 'テストWi-Fi']);
 
     await request(app).delete(`${url}/${created.body.id}`).set(as(ctx.admin.token)).expect(204);
-    const store = await prisma.store.findUniqueOrThrow({ where: { id: ctx.store.id }, include: { wifiNetworks: true } });
-    // 削除したWi-Fiは店舗の選択からも外れる
-    expect(store.wifiNetworks).toEqual([]);
+    expect(await prisma.wifiNetwork.count({ where: { storeId: ctx.store.id } })).toBe(1);
   });
 
-  it('rejects bad input, duplicate names and non-admins', async () => {
+  it('hides the Wi-Fi of other stores and allows the same name there', async () => {
+    const other = await prisma.store.create({ data: { name: '別店', layoutJson: '{}', wifiNetworks: { create: { name: 'テストWi-Fi', addresses: '10.9.0.1' } } } });
+    const foreign = await prisma.wifiNetwork.findFirstOrThrow({ where: { storeId: other.id } });
+    const list = await request(app).get(url).set(as(ctx.admin.token)).expect(200);
+    expect(list.body.networks).toHaveLength(1);
+    await request(app).patch(`${url}/${foreign.id}`).set(as(ctx.admin.token)).send({ name: 'x', addresses: ['10.0.0.1'] }).expect(404);
+    await request(app).delete(`${url}/${foreign.id}`).set(as(ctx.admin.token)).expect(404);
+  });
+
+  it('rejects bad input, duplicate names and the staff screen', async () => {
     await request(app).post(url).set(as(ctx.admin.token)).send({ name: 'x', addresses: [] }).expect(400);
     await request(app).post(url).set(as(ctx.admin.token)).send({ name: 'x', addresses: ['not-an-ip'] }).expect(400);
     await request(app).post(url).set(as(ctx.admin.token)).send({ name: 'テストWi-Fi', addresses: ['10.0.0.1'] }).expect(409);
     await request(app).get(url).set(as(ctx.staff.token)).expect(403);
   });
 });
-

@@ -31,7 +31,7 @@ async function fixture() {
   const seat2 = await prisma.seat.create({ data: { storeId: store.id, code: 'A2', type: SeatType.COUNTER, x: 1, y: 0 } });
   const users = await Promise.all(
     ['u1', 'u2', 'u3', 'u4', 'u5'].map((n) =>
-      prisma.user.create({ data: { email: `${n}@test.local`, passwordHash: 'x', name: n } }),
+      prisma.user.create({ data: { name: n } }),
     ),
   );
   await prisma.stampDesign.create({ data: { title: 's', imageEmoji: '☕', rarity: Rarity.COMMON, weight: 1 } });

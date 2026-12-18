@@ -1,4 +1,5 @@
-export type Role = 'USER' | 'STAFF' | 'ADMIN';
+/** USER = お客さま、STORE = 店舗アカウント（1店舗に1つ） */
+export type Role = 'USER' | 'STORE';
 export type SeatState = 'VACANT' | 'IN_USE' | 'AWAY';
 export type SeatType = 'COUNTER' | 'TABLE' | 'TERRACE';
 export type SessionState = 'ACTIVE' | 'AWAY' | 'ENDED' | 'FORCE_ENDED';
@@ -118,22 +119,12 @@ export function capacityRangeFor(peopleCount: number): { min: number; max: numbe
   return { min: peopleCount, max: peopleCount % 2 === 0 ? peopleCount : peopleCount + 1 };
 }
 
-export const ROLE_LABEL: Record<Role, string> = {
-  USER: '利用者',
-  STAFF: '店員',
-  ADMIN: '管理者',
-};
-
-export type AdminUser = {
+/** GET /api/admin/store: ログイン中の店舗アカウントの店舗 */
+export type AdminStore = {
   id: string;
-  /** お客さまはメールアドレスを持たない（フルネーム＋生年月日でログイン） */
-  email: string | null;
-  birthDate: string | null;
   name: string;
-  role: Role;
-  createdAt: string;
-  /** 店員の担当店舗 */
-  store: { id: string; name: string } | null;
+  layoutJson: Store['layoutJson'];
+  loginId: string | null;
 };
 
 export type StaffSeatSession = {

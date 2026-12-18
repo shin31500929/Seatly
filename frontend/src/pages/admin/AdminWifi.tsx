@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router-dom';
 import { api } from '../../api';
 import { splitAddresses, type WifiList, type WifiNetwork } from './wifi';
 
@@ -137,8 +136,7 @@ export function AdminWifi() {
           ) : null}
         </div>
         <p className="muted small">
-          ここで登録したWi-Fiの中から、店舗ごとに使うWi-Fiを<Link to="/admin/entry-settings">入店設定</Link>
-          で選びます。お客さまは、その店舗に選ばれたWi-Fiに接続しているときだけ席を確保できます。
+          この店舗のWi-Fiを登録します。お客さまは、ここに登録したWi-Fiのどれかに接続しているときだけ席を確保できます（1つもないと誰も席を確保できません）。
         </p>
         {clientIp ? <p className="muted small">この端末の接続元: {clientIp}</p> : null}
 
@@ -158,13 +156,10 @@ export function AdminWifi() {
                       <code key={a}>{a}</code>
                     ))}
                   </div>
-                  <div className="muted small">
-                    {w.stores.length ? `使用中の店舗: ${w.stores.map((s) => s.name).join('、')}` : 'どの店舗でも使われていません'}
-                  </div>
                   {deleting === w.id ? (
                     <div className="row inline-form">
                       <span className="small">
-                        {w.stores.length ? 'このWi-Fiしか選んでいない店舗では、席を確保できなくなります。' : ''}削除しますか？
+                        {list.networks.length === 1 ? '最後のWi-Fiを消すと、お客さまは席を確保できなくなります。' : ''}削除しますか？
                       </span>
                       <button className="btn danger" disabled={busy} onClick={() => remove(w)}>
                         削除

@@ -9,7 +9,9 @@ const USER_KEY = 'seatly.user';
 function loadUser(): AuthUser | null {
   if (!getToken()) return null;
   try {
-    return JSON.parse(localStorage.getItem(USER_KEY) ?? 'null') as AuthUser | null;
+    const user = JSON.parse(localStorage.getItem(USER_KEY) ?? 'null') as AuthUser | null;
+    // 以前の形式（portal なし）の保存内容はログインし直してもらう
+    return user?.portal ? user : null;
   } catch {
     return null;
   }
@@ -25,16 +27,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signIn = useCallback(async (path: string, body: Record<string, string>): Promise<AuthUser> => {
-    const res = await api<{ token: string; role: Role; name: string }>(path, { method: 'POST', body });
+    const res = await api<{ token: string; role: Role; name: string; portal?: Portal }>(path, { method: 'POST', body });
     setToken(res.token);
-    const next = { name: res.name, role: res.role };
+    const next: AuthUser = { name: res.name, role: res.role, portal: res.portal ?? 'user' };
     localStorage.setItem(USER_KEY, JSON.stringify(next));
     setUser(next);
     return next;
   }, []);
 
   const login = useCallback(
-    (email: string, password: string, portal: Portal) => signIn('/api/auth/login', { email, password, portal }),
+    (loginId: string, password: string, portal: Exclude<Portal, 'user'>) => signIn('/api/auth/login', { loginId, password, portal }),
+    [signIn],
+  );
+  const storeSignup = useCallback(
+    (storeName: string, loginId: string, password: string) => signIn('/api/auth/store-signup', { storeName, loginId, password }),
     [signIn],
   );
   const customerLogin = useCallback(
@@ -52,8 +58,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [logout]);
 
   const value = useMemo(
-    () => ({ user, login, customerLogin, register, logout }),
-    [user, login, customerLogin, register, logout],
+    () => ({ user, login, storeSignup, customerLogin, register, logout }),
+    [user, login, storeSignup, customerLogin, register, logout],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

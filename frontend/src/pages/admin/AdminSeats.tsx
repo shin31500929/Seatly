@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { api } from '../../api';
 import { useSeatSocket } from '../../useSeatSocket';
-import type { Seat, SeatType, Store } from '../../types';
+import type { AdminStore, Seat, SeatType } from '../../types';
 import { SEAT_STATE_LABEL, SEAT_TYPE_LABEL } from '../../types';
 import { SeatMap } from '../SeatMap';
+import { AccountCard } from './AccountCard';
 import { FloorEditor, type Layout } from './FloorEditor';
-import { StorePicker } from '../../shared/StorePicker';
-import { ADMIN_STORE_KEY as STORE_KEY } from '../../shared/storeSelection';
 
 const NEW_ID = '__new__';
 const STEP = 10;
@@ -38,62 +37,41 @@ function nextPosition(seats: Seat[], width: number): { x: number; y: number } {
 
 const clamp = (n: number) => Math.min(2000, Math.max(0, Math.round(n)));
 
+/** 管理画面: ログイン中の店舗の店舗名と座席（追加・編集・削除・配置図）。 */
 export function AdminSeats() {
-  const [stores, setStores] = useState<Store[]>([]);
-  const [storeId, setStoreIdState] = useState(() => localStorage.getItem(STORE_KEY) ?? '');
+  const [store, setStore] = useState<AdminStore | null>(null);
   const [seats, setSeats] = useState<Seat[]>([]);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [storeForm, setStoreForm] = useState<{ mode: 'add' | 'rename'; name: string } | null>(null);
+  const [storeForm, setStoreForm] = useState<{ name: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [arranging, setArranging] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const store = stores.find((s) => s.id === storeId);
+  const storeId = store?.id ?? '';
   const width = store?.layoutJson.width ?? 360;
   const height = store?.layoutJson.height;
 
-  const loadStores = useCallback(async (select?: string) => {
-    const items = await api<Store[]>('/api/stores');
-    setStores(items);
-    setStoreIdState((prev) => {
-      const next = select ?? (items.some((s) => s.id === prev) ? prev : (items[0]?.id ?? ''));
-      localStorage.setItem(STORE_KEY, next);
-      return next;
-    });
+  const loadStore = useCallback(async () => {
+    setStore(await api<AdminStore>('/api/admin/store'));
   }, []);
 
   const loadSeats = useCallback(async () => {
-    if (!storeId) return setSeats([]);
-    const items = await api<Seat[]>(`/api/stores/${storeId}/seats`);
+    const items = await api<Seat[]>('/api/admin/seats');
     setSeats(items.sort((a, b) => a.code.localeCompare(b.code)));
-  }, [storeId]);
+  }, []);
 
   useEffect(() => {
-    loadStores().catch((err: Error) => setError(err.message));
-  }, [loadStores]);
-
-  useEffect(() => {
-    setEditing(null);
-    setDraft(null);
-    setArranging(false);
-    loadSeats().catch((err: Error) => setError(err.message));
-  }, [loadSeats]);
+    Promise.all([loadStore(), loadSeats()]).catch((err: Error) => setError(err.message));
+  }, [loadStore, loadSeats]);
 
   // Keep seat colours current so the admin can see which seats are free to delete.
   useSeatSocket({
     onSeatUpdated: (seatId, state) => setSeats((prev) => prev.map((s) => (s.id === seatId ? { ...s, state } : s))),
     onReconnect: () => void loadSeats(),
   });
-
-  function setStoreId(id: string) {
-    localStorage.setItem(STORE_KEY, id);
-    setStoreIdState(id);
-    setNotice('');
-    setStoreForm(null);
-  }
 
   async function run(action: () => Promise<string>) {
     setBusy(true);
@@ -114,25 +92,10 @@ export function AdminSeats() {
     if (!storeForm) return;
     const name = storeForm.name.trim();
     void run(async () => {
-      if (storeForm.mode === 'add') {
-        const created = await api<{ id: string }>('/api/admin/stores', { method: 'POST', body: { name } });
-        await loadStores(created.id);
-        setStoreForm(null);
-        return `「${name}」を追加しました。入店設定で受付時間と店舗Wi-Fiを登録してください。`;
-      }
-      await api(`/api/admin/stores/${storeId}`, { method: 'PATCH', body: { name } });
-      await loadStores();
+      await api('/api/admin/store', { method: 'PATCH', body: { name } });
+      await loadStore();
       setStoreForm(null);
       return `店舗名を「${name}」に変更しました。`;
-    });
-  }
-
-  function deleteStore() {
-    const name = store?.name ?? '';
-    void run(async () => {
-      await api(`/api/admin/stores/${storeId}`, { method: 'DELETE' });
-      await loadStores();
-      return `「${name}」を削除しました。`;
     });
   }
 
@@ -168,7 +131,7 @@ export function AdminSeats() {
     const body = { ...draft, code: draft.code.trim().toUpperCase() };
     void run(async () => {
       if (editing === NEW_ID) {
-        await api(`/api/admin/stores/${storeId}/seats`, { method: 'POST', body });
+        await api('/api/admin/seats', { method: 'POST', body });
       } else {
         await api(`/api/admin/seats/${editing}`, { method: 'PATCH', body });
       }
@@ -197,8 +160,8 @@ export function AdminSeats() {
 
   function saveLayout(layout: Layout) {
     void run(async () => {
-      await api(`/api/admin/stores/${storeId}/layout`, { method: 'PUT', body: layout });
-      await Promise.all([loadStores(), loadSeats()]);
+      await api('/api/admin/store/layout', { method: 'PUT', body: layout });
+      await Promise.all([loadStore(), loadSeats()]);
       setArranging(false);
       return '座席の配置を保存しました。お客様と店員の座席マップにもすぐ反映されます。';
     });
@@ -229,7 +192,7 @@ export function AdminSeats() {
 
       <section className="card">
         <div className="row between">
-          {stores.length ? <StorePicker stores={stores} storeId={storeId} onChange={setStoreId} /> : <h2>店舗がありません</h2>}
+          <h2>{store?.name ?? ''}</h2>
           <span className="tag">席 {seats.length}</span>
         </div>
         {storeForm ? (
@@ -244,7 +207,7 @@ export function AdminSeats() {
               onChange={(e) => setStoreForm({ ...storeForm, name: e.target.value })}
             />
             <button className="btn primary" type="submit" disabled={busy}>
-              {storeForm.mode === 'add' ? '追加' : '変更'}
+              変更
             </button>
             <button className="btn" type="button" onClick={() => setStoreForm(null)}>
               やめる
@@ -253,16 +216,8 @@ export function AdminSeats() {
         ) : (
           <div className="row actions">
             {store ? (
-              <button className="link" onClick={() => setStoreForm({ mode: 'rename', name: store.name })}>
+              <button className="link" onClick={() => setStoreForm({ name: store.name })}>
                 店舗名を変更
-              </button>
-            ) : null}
-            <button className="link" onClick={() => setStoreForm({ mode: 'add', name: '' })}>
-              ＋ 店舗を追加
-            </button>
-            {store && seats.length === 0 ? (
-              <button className="link danger-link" onClick={deleteStore} disabled={busy}>
-                この店舗を削除
               </button>
             ) : null}
           </div>
@@ -396,6 +351,8 @@ export function AdminSeats() {
           ) : null}
         </section>
       ) : null}
+
+      {store ? <AccountCard loginId={store.loginId} /> : null}
     </>
   );
 }

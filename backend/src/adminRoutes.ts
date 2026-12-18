@@ -1,28 +1,26 @@
-import { Router } from 'express';
-import { Prisma, Role, SeatState, SeatType } from '@prisma/client';
+import { Router, type Request, type Response } from 'express';
+import { Prisma, SeatState, SeatType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from './lib/prisma.js';
 import { getSocket } from './socket.js';
-import { displayName, nameKey } from './customerAuth.js';
-import { createSeatQrToken, isOnStoreNetwork, isValidNetwork, normalizeIp, splitNetworks } from './entryAuth.js';
+import { createSeatQrToken, isOnStoreNetwork, isValidNetwork, isValidTime, normalizeIp, splitNetworks } from './entryAuth.js';
 
 /**
- * 管理者コンソール用 API（/api/admin 配下、ADMIN のみ。認証・権限は app.ts で付与）。
- * - 店舗: 追加・名前変更・削除（席が残っている店舗は削除不可）
- * - 座席: 追加・編集・削除（利用中/離席中の席は削除不可）
- * - アカウント: 一覧・作成・名前/権限/パスワード変更
- * - 店舗Wi-Fi: 登録・編集・削除（どの店舗で使うかは入店設定で選ぶ）
+ * 管理画面用 API（/api/admin 配下）。店舗アカウントが管理画面からログインしたときだけ使え、
+ * 扱えるのはそのアカウントの店舗だけ（認証・店舗の特定は app.ts の requireStore('admin')）。
+ * - 店舗: 名前の変更、パスワードの変更
+ * - 座席: 追加・編集・削除（利用中/離席中の席は削除不可）、配置図、席QR
+ * - 入店設定: QRの受付時間
+ * - 店舗Wi-Fi: 登録・編集・削除（登録したものすべてをこの店舗で使う）
  */
 export const adminRouter = Router();
-
-const DEFAULT_LAYOUT = JSON.stringify({ width: 360, height: 400 });
 
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
 }
 
-function invalid(res: import('express').Response, error: z.ZodError) {
+function invalid(res: Response, error: z.ZodError) {
   res.status(400).json({ message: 'Invalid input', issues: error.issues.map((i) => `${i.path.join('.')}: ${i.message}`) });
 }
 
@@ -31,41 +29,51 @@ function emitLayoutChanged(storeId: string) {
   getSocket().emit('store:layout-changed', { storeId });
 }
 
-// ---- 店舗 ----
+const storeId = (req: Request) => req.storeId!;
+
+/** この店舗の席。ほかの店舗の席は存在しないものとして扱う。 */
+async function ownSeat(req: Request, res: Response) {
+  const seat = await prisma.seat.findFirst({ where: { id: String(req.params.seatId), storeId: storeId(req) } });
+  if (!seat) res.status(404).json({ message: 'Seat not found' });
+  return seat;
+}
+
+// ---- 店舗・アカウント ----
+
+adminRouter.get('/store', async (req, res) => {
+  const store = await prisma.store.findUniqueOrThrow({
+    where: { id: storeId(req) },
+    include: { account: { select: { loginId: true } } },
+  });
+  res.json({ id: store.id, name: store.name, layoutJson: JSON.parse(store.layoutJson), loginId: store.account?.loginId ?? null });
+});
 
 const storeSchema = z.object({ name: z.string().trim().min(1).max(40) });
 
-adminRouter.post('/stores', async (req, res) => {
+adminRouter.patch('/store', async (req, res) => {
   const parsed = storeSchema.safeParse(req.body);
   if (!parsed.success) return invalid(res, parsed.error);
-  const store = await prisma.store.create({ data: { name: parsed.data.name, layoutJson: DEFAULT_LAYOUT } });
-  res.status(201).json({ id: store.id, name: store.name });
+  const id = storeId(req);
+  await prisma.$transaction([
+    prisma.store.update({ where: { id }, data: { name: parsed.data.name } }),
+    // アカウントの表示名は店舗名と同じ
+    prisma.user.updateMany({ where: { storeId: id }, data: { name: parsed.data.name } }),
+  ]);
+  emitLayoutChanged(id);
+  res.json({ id, name: parsed.data.name });
 });
 
-adminRouter.patch('/stores/:storeId', async (req, res) => {
-  const parsed = storeSchema.safeParse(req.body);
+const passwordSchema = z.object({ currentPassword: z.string().min(1).max(72), newPassword: z.string().min(8).max(72) });
+
+adminRouter.put('/account/password', async (req, res) => {
+  const parsed = passwordSchema.safeParse(req.body);
   if (!parsed.success) return invalid(res, parsed.error);
-  const storeId = String(req.params.storeId);
-  const updated = await prisma.store.updateMany({ where: { id: storeId }, data: { name: parsed.data.name } });
-  if (updated.count !== 1) {
-    res.status(404).json({ message: 'Store not found' });
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: req.authUser!.id } });
+  if (!user.passwordHash || !(await bcrypt.compare(parsed.data.currentPassword, user.passwordHash))) {
+    res.status(400).json({ message: 'Wrong current password' });
     return;
   }
-  res.json({ id: storeId, name: parsed.data.name });
-});
-
-adminRouter.delete('/stores/:storeId', async (req, res) => {
-  const storeId = String(req.params.storeId);
-  const store = await prisma.store.findUnique({ where: { id: storeId }, include: { _count: { select: { seats: true } } } });
-  if (!store) {
-    res.status(404).json({ message: 'Store not found' });
-    return;
-  }
-  if (store._count.seats > 0) {
-    res.status(409).json({ message: 'Store has seats' });
-    return;
-  }
-  await prisma.store.delete({ where: { id: storeId } });
+  await prisma.user.update({ where: { id: user.id }, data: { passwordHash: await bcrypt.hash(parsed.data.newPassword, 10) } });
   res.status(204).end();
 });
 
@@ -81,18 +89,17 @@ const seatSchema = z.object({
   y: z.number().int().min(0).max(2000),
 });
 
-adminRouter.post('/stores/:storeId/seats', async (req, res) => {
+adminRouter.get('/seats', async (req, res) => {
+  const seats = await prisma.seat.findMany({ where: { storeId: storeId(req) }, orderBy: { code: 'asc' } });
+  res.json(seats);
+});
+
+adminRouter.post('/seats', async (req, res) => {
   const parsed = seatSchema.safeParse(req.body);
   if (!parsed.success) return invalid(res, parsed.error);
-  const storeId = String(req.params.storeId);
-  const store = await prisma.store.findUnique({ where: { id: storeId } });
-  if (!store) {
-    res.status(404).json({ message: 'Store not found' });
-    return;
-  }
   try {
-    const seat = await prisma.seat.create({ data: { storeId, ...parsed.data } });
-    emitLayoutChanged(storeId);
+    const seat = await prisma.seat.create({ data: { storeId: storeId(req), ...parsed.data } });
+    emitLayoutChanged(storeId(req));
     res.status(201).json(seat);
   } catch (error) {
     if (isUniqueViolation(error)) {
@@ -106,15 +113,11 @@ adminRouter.post('/stores/:storeId/seats', async (req, res) => {
 adminRouter.patch('/seats/:seatId', async (req, res) => {
   const parsed = seatSchema.partial().safeParse(req.body);
   if (!parsed.success) return invalid(res, parsed.error);
-  const seatId = String(req.params.seatId);
-  const seat = await prisma.seat.findUnique({ where: { id: seatId } });
-  if (!seat) {
-    res.status(404).json({ message: 'Seat not found' });
-    return;
-  }
+  const seat = await ownSeat(req, res);
+  if (!seat) return;
   try {
     // 利用中の席でも席番号・種類・位置は変えられる（利用状態には触れない）
-    const updated = await prisma.seat.update({ where: { id: seatId }, data: parsed.data });
+    const updated = await prisma.seat.update({ where: { id: seat.id }, data: parsed.data });
     emitLayoutChanged(seat.storeId);
     res.json(updated);
   } catch (error) {
@@ -124,6 +127,20 @@ adminRouter.patch('/seats/:seatId', async (req, res) => {
     }
     throw error;
   }
+});
+
+adminRouter.delete('/seats/:seatId', async (req, res) => {
+  const seat = await ownSeat(req, res);
+  if (!seat) return;
+  // 空席のときだけ削除する。条件付き DELETE なので、同時に利用開始されても利用中の席は消えない。
+  // 過去のセッションは席と一緒に消えるが、利用履歴は席番号・店舗名をコピーして持つので残る。
+  const deleted = await prisma.seat.deleteMany({ where: { id: seat.id, state: SeatState.VACANT } });
+  if (deleted.count !== 1) {
+    res.status(409).json({ message: 'Seat is in use' });
+    return;
+  }
+  emitLayoutChanged(seat.storeId);
+  res.status(204).end();
 });
 
 /**
@@ -138,16 +155,12 @@ const layoutSchema = z.object({
     .max(500),
 });
 
-adminRouter.put('/stores/:storeId/layout', async (req, res) => {
+adminRouter.put('/store/layout', async (req, res) => {
   const parsed = layoutSchema.safeParse(req.body);
   if (!parsed.success) return invalid(res, parsed.error);
   const { width, height, seats } = parsed.data;
-  const storeId = String(req.params.storeId);
-  const store = await prisma.store.findUnique({ where: { id: storeId }, include: { seats: { select: { id: true } } } });
-  if (!store) {
-    res.status(404).json({ message: 'Store not found' });
-    return;
-  }
+  const id = storeId(req);
+  const store = await prisma.store.findUniqueOrThrow({ where: { id }, include: { seats: { select: { id: true } } } });
   const own = new Set(store.seats.map((s) => s.id));
   if (seats.some((s) => !own.has(s.id)) || new Set(seats.map((s) => s.id)).size !== seats.length) {
     res.status(400).json({ message: 'Unknown seat' });
@@ -165,24 +178,19 @@ adminRouter.put('/stores/:storeId/layout', async (req, res) => {
     layout = {};
   }
   await prisma.$transaction([
-    prisma.store.update({ where: { id: storeId }, data: { layoutJson: JSON.stringify({ ...layout, width, height }) } }),
+    prisma.store.update({ where: { id }, data: { layoutJson: JSON.stringify({ ...layout, width, height }) } }),
     ...seats.map((s) => prisma.seat.update({ where: { id: s.id }, data: { x: s.x, y: s.y } })),
   ]);
-  emitLayoutChanged(storeId);
+  emitLayoutChanged(id);
   res.json({ width, height, seats: seats.length });
 });
 
-/** 席に貼るQRコード（席ごと）。印刷は管理者だけが行う。 */
-adminRouter.get('/stores/:storeId/seat-qr', async (req, res) => {
-  const storeId = String(req.params.storeId);
-  const store = await prisma.store.findUnique({
-    where: { id: storeId },
+/** 席に貼るQRコード（席ごと）。 */
+adminRouter.get('/store/seat-qr', async (req, res) => {
+  const store = await prisma.store.findUniqueOrThrow({
+    where: { id: storeId(req) },
     include: { wifiNetworks: { select: { id: true, name: true }, orderBy: { name: 'asc' } }, seats: { orderBy: { code: 'asc' } } },
   });
-  if (!store) {
-    res.status(404).json({ message: 'Store not found' });
-    return;
-  }
   res.json({
     storeId: store.id,
     entryOpenTime: store.entryOpenTime,
@@ -192,156 +200,45 @@ adminRouter.get('/stores/:storeId/seat-qr', async (req, res) => {
   });
 });
 
-adminRouter.delete('/seats/:seatId', async (req, res) => {
-  const seatId = String(req.params.seatId);
-  const seat = await prisma.seat.findUnique({ where: { id: seatId } });
-  if (!seat) {
-    res.status(404).json({ message: 'Seat not found' });
-    return;
-  }
-  // 空席のときだけ削除する。条件付き DELETE なので、同時に利用開始されても利用中の席は消えない。
-  // 過去のセッションは席と一緒に消えるが、利用履歴は席番号・店舗名をコピーして持つので残る。
-  const deleted = await prisma.seat.deleteMany({ where: { id: seatId, state: SeatState.VACANT } });
-  if (deleted.count !== 1) {
-    res.status(409).json({ message: 'Seat is in use' });
-    return;
-  }
-  emitLayoutChanged(seat.storeId);
-  res.status(204).end();
-});
+// ---- 入店設定 ----
 
-// ---- アカウント ----
-
-const userSelect = {
-  id: true,
-  email: true,
-  name: true,
-  birthDate: true,
-  role: true,
-  createdAt: true,
-  /** 店員の担当店舗 */
-  store: { select: { id: true, name: true } },
-} as const;
-
-/** 担当店舗は店員だけが持つ。存在しない店舗なら false。 */
-async function storeExists(storeId: string | null | undefined): Promise<boolean> {
-  if (!storeId) return true;
-  return (await prisma.store.count({ where: { id: storeId } })) === 1;
+async function entrySettingsPayload(id: string, clientIp: string | undefined) {
+  const store = await prisma.store.findUniqueOrThrow({ where: { id }, include: { wifiNetworks: { orderBy: { name: 'asc' } } } });
+  return {
+    storeId: store.id,
+    entryOpenTime: store.entryOpenTime,
+    entryCloseTime: store.entryCloseTime,
+    wifiNetworks: store.wifiNetworks.map((w) => ({ id: w.id, name: w.name })),
+    // 設定作業用: この端末の接続元IPと、この店舗のWi-Fiのどれから接続しているか
+    clientIp: clientIp ? normalizeIp(clientIp) : null,
+    clientWifiName: store.wifiNetworks.find((w) => isOnStoreNetwork(clientIp, splitNetworks(w.addresses)))?.name ?? null,
+  };
 }
 
-adminRouter.get('/users', async (req, res) => {
-  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
-  const role = typeof req.query.role === 'string' && req.query.role in Role ? (req.query.role as Role) : undefined;
-  const users = await prisma.user.findMany({
-    where: {
-      ...(role ? { role } : {}),
-      ...(q ? { OR: [{ email: { contains: q } }, { name: { contains: q } }] } : {}),
-    },
-    select: userSelect,
-    // 管理者→店員→利用者の順（enum名の辞書順と一致）、その中は新しい順
-    orderBy: [{ role: 'asc' }, { createdAt: 'desc' }],
-    take: 100,
+const entrySettingsSchema = z
+  .object({
+    entryOpenTime: z.string().refine(isValidTime, 'HH:MM').nullable(),
+    entryCloseTime: z.string().refine(isValidTime, 'HH:MM').nullable(),
+  })
+  .refine((v) => (v.entryOpenTime === null) === (v.entryCloseTime === null), {
+    message: '開始・終了は両方指定するか、両方空にしてください',
   });
-  res.json(users);
+
+adminRouter.get('/store/entry-settings', async (req, res) => {
+  res.json(await entrySettingsPayload(storeId(req), req.ip));
 });
 
-const password = z.string().min(8).max(72);
-const createUserSchema = z.object({
-  name: z.string().trim().min(1).max(40),
-  email: z.string().trim().toLowerCase().email().max(254),
-  password,
-  role: z.nativeEnum(Role),
-  /** 店員の担当店舗（店員以外は無視） */
-  storeId: z.string().min(1).nullable().optional(),
-});
-
-adminRouter.post('/users', async (req, res) => {
-  const parsed = createUserSchema.safeParse(req.body);
-  if (!parsed.success) return invalid(res, parsed.error);
-  const { password: plain, storeId, ...data } = parsed.data;
-  if (!(await storeExists(storeId))) {
-    res.status(400).json({ message: 'Unknown store' });
+adminRouter.put('/store/entry-settings', async (req, res) => {
+  const parsed = entrySettingsSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ message: 'Invalid entry settings', issues: parsed.error.issues.map((i) => i.message) });
     return;
   }
-  try {
-    const user = await prisma.user.create({
-      data: { ...data, storeId: data.role === Role.STAFF ? (storeId ?? null) : null, passwordHash: await bcrypt.hash(plain, 10) },
-      select: userSelect,
-    });
-    res.status(201).json(user);
-  } catch (error) {
-    if (isUniqueViolation(error)) {
-      res.status(409).json({ message: 'Email already registered' });
-      return;
-    }
-    throw error;
-  }
-});
-
-const updateUserSchema = z.object({
-  name: z.string().trim().min(1).max(40).optional(),
-  role: z.nativeEnum(Role).optional(),
-  password: password.optional(),
-  /** 店員の担当店舗。null で未設定に戻す */
-  storeId: z.string().min(1).nullable().optional(),
-});
-
-adminRouter.patch('/users/:userId', async (req, res) => {
-  const parsed = updateUserSchema.safeParse(req.body);
-  if (!parsed.success) return invalid(res, parsed.error);
-  const userId = String(req.params.userId);
-  // 自分の権限は変えられない（管理者が誰もいなくなるのを防ぐ）
-  if (userId === req.authUser!.id && parsed.data.role && parsed.data.role !== Role.ADMIN) {
-    res.status(400).json({ message: 'Cannot change your own role' });
-    return;
-  }
-  const exists = await prisma.user.findUnique({ where: { id: userId } });
-  if (!exists) {
-    res.status(404).json({ message: 'User not found' });
-    return;
-  }
-  const { password: plain, storeId, ...data } = parsed.data;
-  const nextRole = data.role ?? exists.role;
-  if (storeId !== undefined && storeId !== null && nextRole !== Role.STAFF) {
-    res.status(400).json({ message: 'Only staff have a store' });
-    return;
-  }
-  if (!(await storeExists(storeId))) {
-    res.status(400).json({ message: 'Unknown store' });
-    return;
-  }
-  const customerLogin = exists.birthDate !== null && exists.email === null;
-  // メールアドレスのない（生年月日でログインする）お客さまは店員・管理者にできない
-  if (customerLogin && data.role && data.role !== Role.USER) {
-    res.status(400).json({ message: 'Customer account has no email' });
-    return;
-  }
-  // お客さまはパスワードを持たない（フルネーム＋生年月日でログイン）
-  if (customerLogin && plain) {
-    res.status(400).json({ message: 'Customer account has no password' });
-    return;
-  }
-  try {
-    const user = await prisma.user.update({
-      where: { id: userId },
-      data: {
-        ...data,
-        // 店員でなくなったら担当店舗も外す
-        ...(nextRole !== Role.STAFF ? { storeId: null } : storeId !== undefined ? { storeId } : {}),
-        // お客さまの名前を変えたら照合用の名前も変える
-        ...(data.name && customerLogin ? { name: displayName(data.name), nameKey: nameKey(data.name) } : {}),
-        ...(plain ? { passwordHash: await bcrypt.hash(plain, 10) } : {}),
-      },
-      select: userSelect,
-    });
-    res.json(user);
-  } catch (error) {
-    if (isUniqueViolation(error)) {
-      res.status(409).json({ message: 'Already registered' });
-      return;
-    }
-    throw error;
-  }
+  await prisma.store.update({
+    where: { id: storeId(req) },
+    data: { entryOpenTime: parsed.data.entryOpenTime, entryCloseTime: parsed.data.entryCloseTime },
+  });
+  res.json(await entrySettingsPayload(storeId(req), req.ip));
 });
 
 // ---- 店舗Wi-Fi ----
@@ -354,20 +251,25 @@ const wifiSchema = z.object({
     .max(20),
 });
 
-function wifiPayload(w: { id: string; name: string; addresses: string; stores?: { id: string; name: string }[] }, clientIp?: string) {
+function wifiPayload(w: { id: string; name: string; addresses: string }, clientIp?: string) {
   const addresses = splitNetworks(w.addresses);
   return {
     id: w.id,
     name: w.name,
     addresses,
-    stores: (w.stores ?? []).map((s) => ({ id: s.id, name: s.name })),
     // この端末が今このWi-Fiの回線から接続しているか（登録内容の確認用）
     includesClient: isOnStoreNetwork(clientIp, addresses),
   };
 }
 
+async function ownWifi(req: Request, res: Response) {
+  const wifi = await prisma.wifiNetwork.findFirst({ where: { id: String(req.params.wifiId), storeId: storeId(req) } });
+  if (!wifi) res.status(404).json({ message: 'Wi-Fi not found' });
+  return wifi;
+}
+
 adminRouter.get('/wifi', async (req, res) => {
-  const items = await prisma.wifiNetwork.findMany({ include: { stores: true }, orderBy: { name: 'asc' } });
+  const items = await prisma.wifiNetwork.findMany({ where: { storeId: storeId(req) }, orderBy: { name: 'asc' } });
   res.json({
     clientIp: req.ip ? normalizeIp(req.ip) : null,
     networks: items.map((w) => wifiPayload(w, req.ip)),
@@ -379,8 +281,7 @@ adminRouter.post('/wifi', async (req, res) => {
   if (!parsed.success) return invalid(res, parsed.error);
   try {
     const wifi = await prisma.wifiNetwork.create({
-      data: { name: parsed.data.name, addresses: [...new Set(parsed.data.addresses)].join(',') },
-      include: { stores: true },
+      data: { storeId: storeId(req), name: parsed.data.name, addresses: [...new Set(parsed.data.addresses)].join(',') },
     });
     res.status(201).json(wifiPayload(wifi, req.ip));
   } catch (error) {
@@ -395,16 +296,12 @@ adminRouter.post('/wifi', async (req, res) => {
 adminRouter.patch('/wifi/:wifiId', async (req, res) => {
   const parsed = wifiSchema.safeParse(req.body);
   if (!parsed.success) return invalid(res, parsed.error);
-  const wifiId = String(req.params.wifiId);
-  if (!(await prisma.wifiNetwork.findUnique({ where: { id: wifiId } }))) {
-    res.status(404).json({ message: 'Wi-Fi not found' });
-    return;
-  }
+  const existing = await ownWifi(req, res);
+  if (!existing) return;
   try {
     const wifi = await prisma.wifiNetwork.update({
-      where: { id: wifiId },
+      where: { id: existing.id },
       data: { name: parsed.data.name, addresses: [...new Set(parsed.data.addresses)].join(',') },
-      include: { stores: true },
     });
     res.json(wifiPayload(wifi, req.ip));
   } catch (error) {
@@ -417,11 +314,8 @@ adminRouter.patch('/wifi/:wifiId', async (req, res) => {
 });
 
 adminRouter.delete('/wifi/:wifiId', async (req, res) => {
-  const wifiId = String(req.params.wifiId);
-  const deleted = await prisma.wifiNetwork.deleteMany({ where: { id: wifiId } });
-  if (deleted.count !== 1) {
-    res.status(404).json({ message: 'Wi-Fi not found' });
-    return;
-  }
+  const existing = await ownWifi(req, res);
+  if (!existing) return;
+  await prisma.wifiNetwork.delete({ where: { id: existing.id } });
   res.status(204).end();
 });

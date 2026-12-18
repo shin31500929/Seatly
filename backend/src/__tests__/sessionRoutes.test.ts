@@ -25,9 +25,9 @@ async function setup() {
   });
   const seat = await prisma.seat.create({ data: { storeId: store.id, code: 'A1', type: SeatType.COUNTER, x: 0, y: 0 } });
   const users = await Promise.all(
-    ['r1', 'r2'].map((n) => prisma.user.create({ data: { email: `${n}@test.local`, passwordHash: 'x', name: n } })),
+    ['r1', 'r2'].map((n) => prisma.user.create({ data: { name: n } })),
   );
-  const tokens = users.map((u) => signJwt({ id: u.id, role: Role.USER, email: u.email, name: u.name }));
+  const tokens = users.map((u) => signJwt({ id: u.id, role: Role.USER, name: u.name, portal: 'user' }));
   const body = { storeId: store.id, seatId: seat.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createSeatQrToken(seat.id) };
   return { store, seat, tokens, body };
 }
@@ -108,7 +108,7 @@ describe('session routes', () => {
   });
 
   it('rejects check-in while the store has no Wi-Fi registered', async () => {
-    await prisma.store.update({ where: { id: ctx.store.id }, data: { wifiNetworks: { set: [] } } });
+    await prisma.store.update({ where: { id: ctx.store.id }, data: { wifiNetworks: { deleteMany: {} } } });
     const res = await start({});
     expect(res.status).toBe(403);
     expect(res.body.message).toBe('Store Wi-Fi not configured');

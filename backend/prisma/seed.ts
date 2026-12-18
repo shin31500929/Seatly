@@ -19,16 +19,6 @@ async function main() {
     // デモ利用者: フルネーム「山田 花子」・生年月日 1990-01-01 でログイン
     create: { name: '山田 花子', nameKey: '山田花子', birthDate: '1990-01-01', role: Role.USER },
   });
-  await prisma.user.upsert({
-    where: { email: 'staff@tullys.local' },
-    update: {},
-    create: { email: 'staff@tullys.local', passwordHash, role: Role.STAFF, name: '店員' },
-  });
-  await prisma.user.upsert({
-    where: { email: 'admin@tullys.local' },
-    update: {},
-    create: { email: 'admin@tullys.local', passwordHash, role: Role.ADMIN, name: '管理者' },
-  });
 
   const store = await prisma.store.upsert({
     where: { id: 'default-store' },
@@ -39,11 +29,10 @@ async function main() {
       layoutJson: JSON.stringify({ width: 360, height: 280, bg: '/layout/shibuya.svg' }),
       // 開発用: ローカル/LAN からの接続を「店舗Wi-Fi」とみなす。本番は店舗回線の実IPを登録すること
       wifiNetworks: {
-        connectOrCreate: {
-          where: { name: '開発用（localhost/LAN）' },
-          create: { name: '開発用（localhost/LAN）', addresses: '127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16' },
-        },
+        create: { name: '開発用（localhost/LAN）', addresses: '127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16' },
       },
+      // デモ店舗アカウント: ID shibuya / パスワード password123（店員画面・管理画面のどちらにも入れる）
+      account: { create: { loginId: 'shibuya', passwordHash, role: Role.STORE, name: 'タリーズ渋谷店' } },
       seats: {
         create: [
           { code: 'C-01', type: SeatType.COUNTER, x: 32, y: 90 },
@@ -56,8 +45,6 @@ async function main() {
     },
     include: { seats: true },
   });
-  // デモ店員の担当店舗（店員画面はこの店舗だけを表示する）
-  await prisma.user.updateMany({ where: { email: 'staff@tullys.local', storeId: null }, data: { storeId: store.id } });
 
   for (const seed of stampSeeds) {
     await prisma.stampDesign.upsert({
@@ -76,7 +63,7 @@ async function main() {
   for (const seat of [...store.seats].sort((a, b) => a.code.localeCompare(b.code))) {
     console.log(`  ${seat.code}: ${frontendUrl}/?entry=${encodeURIComponent(createSeatQrToken(seat.id))}`);
   }
-  console.log('※開発用に localhost/LAN からの接続を店舗Wi-Fiとして登録しています（管理画面の「Wi-Fi」と店員画面の「入店設定」で変更可）。');
+  console.log('※開発用に localhost/LAN からの接続を店舗Wi-Fiとして登録しています（管理画面の「Wi-Fi」で変更可）。');
 }
 
 main().finally(() => prisma.$disconnect());

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, api } from '../../api';
+import { api } from '../../api';
 import { formatDuration, formatTime } from '../../format';
 import { useNow } from '../../useNow';
 import { useSeatSocket } from '../../useSeatSocket';
@@ -8,12 +8,11 @@ import { SEAT_TYPE_LABEL } from '../../types';
 import { SeatLegend, SeatMap } from '../SeatMap';
 import { ALERT_MS, sessionTiming, shortLeft } from './seatTiming';
 
-/** 店員の座席モニター。表示するのは、管理者がこの店員アカウントに設定した担当店舗だけ。 */
+/** 座席モニター（店員画面・管理画面の両方で使う）。表示するのはログイン中の店舗アカウントの店舗だけ。 */
 export function SeatMonitor() {
   const [data, setData] = useState<StaffSeats | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [noStore, setNoStore] = useState(false);
   const [notice, setNotice] = useState('');
   const [connected, setConnected] = useState(true);
   const now = useNow(1000);
@@ -21,15 +20,8 @@ export function SeatMonitor() {
   const load = useCallback(async () => {
     try {
       setData(await api<StaffSeats>('/api/staff/seats'));
-      setNoStore(false);
       setError('');
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409) {
-        setData(null);
-        setNoStore(true);
-        setError('');
-        return;
-      }
       setError((err as Error).message);
     }
   }, []);
@@ -57,7 +49,7 @@ export function SeatMonitor() {
     },
     onSessionEvent: scheduleLoad,
     onReconnect: scheduleLoad,
-    // 担当店舗の配置が変わったとき、または担当店舗がまだないとき（設定されたかもしれない）に読み直す
+    // 座席の配置や店舗名が変わったら読み直す
     onLayoutChanged: (changed) => {
       if (!store || changed === store.id) scheduleLoad();
     },
@@ -175,14 +167,6 @@ export function SeatMonitor() {
             </p>
           </section>
         </>
-      ) : noStore ? (
-        <section className="card">
-          <h2>担当店舗が設定されていません</h2>
-          <p className="muted">管理者に、このアカウントの担当店舗を「アカウント」画面で設定してもらってください。設定されたら、再読み込みすると座席が表示されます。</p>
-          <button className="btn" onClick={() => void load()}>
-            再読み込み
-          </button>
-        </section>
       ) : !shownError ? (
         <p className="muted">読み込み中…</p>
       ) : null}
