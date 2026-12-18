@@ -7,7 +7,7 @@ vi.mock('../socket.js', () => ({ getSocket: () => ({ emit: vi.fn(), to: () => ({
 const { prisma } = await import('../lib/prisma.js');
 const { app } = await import('../app.js');
 const { signJwt } = await import('../auth.js');
-const { createStoreQrToken } = await import('../entryAuth.js');
+const { createSeatQrToken } = await import('../entryAuth.js');
 
 async function setup() {
   await prisma.notification.deleteMany();
@@ -28,7 +28,7 @@ async function setup() {
     ['r1', 'r2'].map((n) => prisma.user.create({ data: { email: `${n}@test.local`, passwordHash: 'x', name: n } })),
   );
   const tokens = users.map((u) => signJwt({ id: u.id, role: Role.USER, email: u.email, name: u.name }));
-  const body = { storeId: store.id, seatId: seat.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createStoreQrToken(store.id) };
+  const body = { storeId: store.id, seatId: seat.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createSeatQrToken(seat.id) };
   return { store, seat, tokens, body };
 }
 
@@ -159,5 +159,85 @@ describe('session routes', () => {
     await request(app).post(`/api/sessions/${id}/leave`).set('Authorization', `Bearer ${ctx.tokens[0]}`).expect(200);
     await request(app).post(`/api/sessions/${id}/return`).set('Authorization', `Bearer ${ctx.tokens[0]}`).expect(200);
     expect((await prisma.seat.findUniqueOrThrow({ where: { id: ctx.seat.id } })).state).toBe(SeatState.IN_USE);
+  });
+});
+
+describe('seat QR codes', () => {
+  it("tells the app which seat a scanned QR belongs to", async () => {
+    const res = await request(app)
+      .post('/api/entry/seat')
+      .set('Authorization', `Bearer ${ctx.tokens[0]}`)
+      .send({ entryToken: createSeatQrToken(ctx.seat.id) })
+      .expect(200);
+    expect(res.body).toMatchObject({ storeId: ctx.store.id, storeName: 'テスト店', seat: { id: ctx.seat.id, code: 'A1', state: 'VACANT' } });
+
+    await request(app).post('/api/entry/seat').set('Authorization', `Bearer ${ctx.tokens[0]}`).send({ entryToken: 'seat:' + ctx.seat.id }).expect(404);
+    await request(app).post('/api/entry/seat').set('Authorization', `Bearer ${ctx.tokens[0]}`).send({ entryToken: createSeatQrToken('gone') }).expect(404);
+    await request(app).post('/api/entry/seat').send({ entryToken: createSeatQrToken(ctx.seat.id) }).expect(401);
+  });
+
+  it("only starts on the seat whose QR was scanned", async () => {
+    const other = await prisma.seat.create({ data: { storeId: ctx.store.id, code: 'A2', type: SeatType.COUNTER, x: 50, y: 0 } });
+    const res = await request(app)
+      .post('/api/sessions/start')
+      .set('Authorization', `Bearer ${ctx.tokens[0]}`)
+      .send({ ...ctx.body, seatId: other.id })
+      .expect(403);
+    expect(res.body.message).toBe('Entry authentication failed');
+    await request(app).post('/api/sessions/start').set('Authorization', `Bearer ${ctx.tokens[0]}`).send(ctx.body).expect(201);
+  });
+});
+
+describe('group seating by party size', () => {
+  async function seats() {
+    const mk = (code: string, type: SeatType, x: number) => prisma.seat.create({ data: { storeId: ctx.store.id, code, type, x, y: 0 } });
+    return { t1: await mk('T1', SeatType.TABLE, 50), t2: await mk('T2', SeatType.TABLE, 100), r1: await mk('R1', SeatType.TERRACE, 150), a2: await mk('A2', SeatType.COUNTER, 200) };
+  }
+  const start = (body: object) => request(app).post('/api/sessions/start').set('Authorization', `Bearer ${ctx.tokens[0]}`).send(body);
+
+  it('lets a party hold seats up to the first even number at or above its size', async () => {
+    const s = await seats();
+    // 3名: 定員3〜4まで。テーブル2つ（4名分）を確保できる
+    const res = await start({ ...ctx.body, seatId: s.t1.id, entryToken: createSeatQrToken(s.t1.id), peopleCount: 3, extraSeatIds: [s.t2.id] }).expect(201);
+    expect(res.body.heldSeats.map((x: { code: string }) => x.code).sort()).toEqual(['T1', 'T2']);
+    const held = await prisma.seat.findMany({ where: { id: { in: [s.t1.id, s.t2.id] } } });
+    expect(held.every((x) => x.state === SeatState.IN_USE && x.heldById === res.body.id)).toBe(true);
+
+    // 離席・復帰・終了はグループの全席に反映される
+    await request(app).post(`/api/sessions/${res.body.id}/leave`).set('Authorization', `Bearer ${ctx.tokens[0]}`).expect(200);
+    expect((await prisma.seat.findUnique({ where: { id: s.t2.id } }))!.state).toBe(SeatState.AWAY);
+    await request(app).post(`/api/sessions/${res.body.id}/return`).set('Authorization', `Bearer ${ctx.tokens[0]}`).expect(200);
+    expect((await prisma.seat.findUnique({ where: { id: s.t2.id } }))!.state).toBe(SeatState.IN_USE);
+    await request(app).post(`/api/sessions/${res.body.id}/end`).set('Authorization', `Bearer ${ctx.tokens[0]}`).expect(200);
+    const after = await prisma.seat.findMany({ where: { id: { in: [s.t1.id, s.t2.id] } } });
+    expect(after.every((x) => x.state === SeatState.VACANT && x.heldById === null)).toBe(true);
+    const history = await prisma.usageHistory.findFirst({ where: { sessionId: res.body.id } });
+    expect(history!.seatCode).toBe('T1, T2');
+  });
+
+  it('refuses too many or too few seats for the party', async () => {
+    const s = await seats();
+    const t1 = { ...ctx.body, seatId: s.t1.id, entryToken: createSeatQrToken(s.t1.id) };
+    // 2名でテーブル2つ（4名分）は多すぎる
+    const tooMany = await start({ ...t1, peopleCount: 2, extraSeatIds: [s.t2.id] }).expect(400);
+    expect(tooMany.body.message).toBe('Seats do not fit the party size');
+    // 3名でテーブル1つ（2名分）は足りない
+    await start({ ...t1, peopleCount: 3 }).expect(400);
+    // 2名でカウンター1席は足りない
+    await start({ ...ctx.body, peopleCount: 2 }).expect(400);
+    // 3名でテーブル+カウンター（3名分）はOK、1名でテーブル（2名分）もOK
+    await start({ ...t1, peopleCount: 3, extraSeatIds: [s.a2.id] }).expect(201);
+    await request(app)
+      .post('/api/sessions/start')
+      .set('Authorization', `Bearer ${ctx.tokens[1]}`)
+      .send({ ...ctx.body, seatId: s.r1.id, entryToken: createSeatQrToken(s.r1.id) })
+      .expect(201);
+  });
+
+  it('claims all seats or none', async () => {
+    const s = await seats();
+    await prisma.seat.update({ where: { id: s.t2.id }, data: { state: SeatState.IN_USE } });
+    await start({ ...ctx.body, seatId: s.t1.id, entryToken: createSeatQrToken(s.t1.id), peopleCount: 4, extraSeatIds: [s.t2.id] }).expect(409);
+    expect((await prisma.seat.findUnique({ where: { id: s.t1.id } }))!.state).toBe(SeatState.VACANT);
   });
 });

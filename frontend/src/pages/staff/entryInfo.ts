@@ -1,7 +1,10 @@
+import type { SeatType } from '../../types';
+
 /** GET /api/staff/stores/:id/entry-qr と PUT /api/admin/stores/:id/entry-settings の応答 */
 export type EntryInfo = {
   storeId: string;
-  token?: string;
+  /** GET /api/admin/stores/:id/seat-qr only: one QR token per seat */
+  seats?: { id: string; code: string; type: SeatType; token: string }[];
   entryOpenTime: string | null;
   entryCloseTime: string | null;
   /** この店舗で使う店舗Wi-Fi */

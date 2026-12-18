@@ -13,7 +13,7 @@ import {
   checkEntry,
   checkStoreWifi,
   storeEntrySettings,
-  createStoreQrToken,
+  seatIdFromQrToken,
   isOnStoreNetwork,
   isValidTime,
   normalizeIp,
@@ -23,11 +23,13 @@ import { getSocket } from './socket.js';
 import { config } from './config.js';
 import { seatColor, usageEndsAt } from './domain/sessionRules.js';
 import { adminRouter } from './adminRoutes.js';
-import { expiryReason, finishSession, SessionConflictError, startSession } from './sessionService.js';
+import { expiryReason, finishSession, heldSeatIds, SessionConflictError, startSession } from './sessionService.js';
 
 const startSchema = z.object({
   storeId: z.string(),
   seatId: z.string(),
+  /** グループで一緒に確保するほかの席（QRを読み取った席以外） */
+  extraSeatIds: z.array(z.string()).max(8).default([]),
   peopleCount: z.number().int().min(1).max(8),
   gender: z.nativeEnum(Gender),
   entryMethod: z.nativeEnum(EntryMethod),
@@ -199,13 +201,29 @@ app.get('/api/sessions/current', requireAuth, async (req, res) => {
       userId: req.authUser!.id,
       state: { in: [SessionState.ACTIVE, SessionState.AWAY] },
     },
-    include: { seat: true, store: { select: { id: true, name: true } } },
+    include: { seat: true, heldSeats: true, store: { select: { id: true, name: true } } },
     orderBy: { startedAt: 'desc' },
   });
   res.json({
     session,
     limits: sessionLimits,
   });
+});
+
+/**
+ * 席のQRコードを読み取ったあと、どの店舗のどの席かを返す（画面でその席の利用開始シートを開く）。
+ * 署名だけを確かめる。店舗Wi-Fi・受付時間は利用開始のときにサーバーで確認する。
+ */
+app.post('/api/entry/seat', requireAuth, async (req, res) => {
+  const parsed = z.object({ entryToken: z.string().min(1).max(200) }).safeParse(req.body);
+  const seatId = parsed.success ? seatIdFromQrToken(parsed.data.entryToken) : null;
+  const seat = seatId ? await prisma.seat.findUnique({ where: { id: seatId }, include: { store: { select: { id: true, name: true } } } }) : null;
+  if (!seat) {
+    res.status(404).json({ message: 'Unknown seat QR code' });
+    return;
+  }
+  const { store, ...rest } = seat;
+  res.json({ storeId: store.id, storeName: store.name, seat: { ...rest, color: seatColor(seat.state) } });
 });
 
 app.post('/api/sessions/start', requireAuth, async (req, res) => {
@@ -225,6 +243,7 @@ app.post('/api/sessions/start', requireAuth, async (req, res) => {
   const entry = await checkEntry({
     method: parsed.data.entryMethod,
     token: parsed.data.entryToken,
+    seatId: seat.id,
     store: storeEntrySettings(store),
     clientIp: req.ip,
   });
@@ -248,6 +267,7 @@ app.post('/api/sessions/start', requireAuth, async (req, res) => {
       userId: req.authUser!.id,
       storeId: parsed.data.storeId,
       seatId: seat.id,
+      extraSeatIds: parsed.data.extraSeatIds,
       peopleCount: parsed.data.peopleCount,
       gender: parsed.data.gender,
       entryMethod: parsed.data.entryMethod,
@@ -255,7 +275,7 @@ app.post('/api/sessions/start', requireAuth, async (req, res) => {
     res.status(201).json(session);
   } catch (error) {
     if (error instanceof SessionConflictError) {
-      res.status(409).json({ message: error.message });
+      res.status(error.reason === 'party_size' ? 400 : 409).json({ message: error.message });
       return;
     }
     throw error;
@@ -269,6 +289,7 @@ app.post('/api/sessions/:sessionId/leave', requireAuth, async (req, res) => {
     res.status(404).json({ message: 'Session not found' });
     return;
   }
+  const seatIds = await heldSeatIds(session);
 
   const updated = await prisma.$transaction(async (tx) => {
     const changed = await tx.session.updateMany({
@@ -276,7 +297,7 @@ app.post('/api/sessions/:sessionId/leave', requireAuth, async (req, res) => {
       data: { state: SessionState.AWAY, awayStartedAt: new Date() },
     });
     if (changed.count !== 1) return null;
-    await tx.seat.update({ where: { id: session.seatId }, data: { state: SeatState.AWAY } });
+    await tx.seat.updateMany({ where: { id: { in: seatIds } }, data: { state: SeatState.AWAY } });
     return tx.session.findUniqueOrThrow({ where: { id: session.id } });
   });
   if (!updated) {
@@ -284,7 +305,7 @@ app.post('/api/sessions/:sessionId/leave', requireAuth, async (req, res) => {
     return;
   }
 
-  getSocket().emit('seat:updated', { seatId: session.seatId, state: SeatState.AWAY });
+  for (const seatId of seatIds) getSocket().emit('seat:updated', { seatId, state: SeatState.AWAY });
   getSocket().emit('session:away-started', { sessionId: session.id });
   res.json(updated);
 });
@@ -304,6 +325,7 @@ app.post('/api/sessions/:sessionId/return', requireAuth, async (req, res) => {
     res.status(409).json({ message: 'Time limit exceeded; seat was released', reason: expired });
     return;
   }
+  const seatIds = await heldSeatIds(session);
 
   const updated = await prisma.$transaction(async (tx) => {
     const changed = await tx.session.updateMany({
@@ -311,7 +333,7 @@ app.post('/api/sessions/:sessionId/return', requireAuth, async (req, res) => {
       data: { state: SessionState.ACTIVE, awayStartedAt: null },
     });
     if (changed.count !== 1) return null;
-    await tx.seat.update({ where: { id: session.seatId }, data: { state: SeatState.IN_USE } });
+    await tx.seat.updateMany({ where: { id: { in: seatIds } }, data: { state: SeatState.IN_USE } });
     return tx.session.findUniqueOrThrow({ where: { id: session.id } });
   });
   if (!updated) {
@@ -319,7 +341,7 @@ app.post('/api/sessions/:sessionId/return', requireAuth, async (req, res) => {
     return;
   }
 
-  getSocket().emit('seat:updated', { seatId: session.seatId, state: SeatState.IN_USE });
+  for (const seatId of seatIds) getSocket().emit('seat:updated', { seatId, state: SeatState.IN_USE });
   getSocket().emit('session:away-ended', { sessionId: session.id });
   res.json(updated);
 });
@@ -424,13 +446,15 @@ app.get('/api/staff/stores/:storeId/seats', requireAuth, requireRole(Role.STAFF,
         where: { state: { in: [SessionState.ACTIVE, SessionState.AWAY] } },
         orderBy: { startedAt: 'desc' },
         take: 1,
-        include: { user: { select: { name: true } } },
+        include: { user: { select: { name: true } }, heldSeats: { select: { code: true } } },
       },
+      // グループで一緒に確保された席（代表の席ではない席）にも同じセッションを出す
+      heldBy: { include: { user: { select: { name: true } }, heldSeats: { select: { code: true } } } },
     },
   });
   res.json({
-    seats: seats.map(({ sessions, ...seat }) => {
-      const open = sessions[0];
+    seats: seats.map(({ sessions, heldBy, ...seat }) => {
+      const open = sessions[0] ?? (heldBy && (heldBy.state === SessionState.ACTIVE || heldBy.state === SessionState.AWAY) ? heldBy : undefined);
       const session = open
         ? {
             id: open.id,
@@ -440,6 +464,7 @@ app.get('/api/staff/stores/:storeId/seats', requireAuth, requireRole(Role.STAFF,
             awayStartedAt: open.awayStartedAt,
             extendedMinutes: open.extendedMinutes,
             userName: open.user.name,
+            seatCodes: open.heldSeats.map((s) => s.code).sort(),
           }
         : null;
       return { ...seat, color: seatColor(seat.state), session };
@@ -479,7 +504,7 @@ app.get('/api/staff/stores/:storeId/entry-qr', requireAuth, requireRole(Role.STA
     res.status(404).json({ message: 'Store not found' });
     return;
   }
-  res.json({ storeId: store.id, token: createStoreQrToken(store.id), ...entrySettingsPayload(store, req.ip) });
+  res.json({ storeId: store.id, ...entrySettingsPayload(store, req.ip) });
 });
 
 function entrySettingsPayload(

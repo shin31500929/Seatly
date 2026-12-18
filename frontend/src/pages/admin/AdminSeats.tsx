@@ -4,6 +4,7 @@ import { useSeatSocket } from '../../useSeatSocket';
 import type { Seat, SeatType, Store } from '../../types';
 import { SEAT_STATE_LABEL, SEAT_TYPE_LABEL } from '../../types';
 import { SeatMap } from '../SeatMap';
+import { FloorEditor, type Layout } from './FloorEditor';
 import { StorePicker } from '../staff/StorePicker';
 
 const STORE_KEY = 'seatly.staffStore';
@@ -13,7 +14,7 @@ const SEAT_SIZE = 44;
 
 type Draft = { code: string; type: SeatType; x: number; y: number };
 
-const PREFIX: Record<SeatType, string> = { COUNTER: 'C', SOFA2: 'S' };
+const PREFIX: Record<SeatType, string> = { COUNTER: 'C', TABLE: 'S', TERRACE: 'T' };
 
 /** Suggests the next free code for a seat type, e.g. C-03 after C-01, C-02. */
 function nextCode(seats: Seat[], type: SeatType): string {
@@ -45,12 +46,14 @@ export function AdminSeats() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [storeForm, setStoreForm] = useState<{ mode: 'add' | 'rename'; name: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [arranging, setArranging] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
 
   const store = stores.find((s) => s.id === storeId);
   const width = store?.layoutJson.width ?? 360;
+  const height = store?.layoutJson.height;
 
   const loadStores = useCallback(async (select?: string) => {
     const items = await api<Store[]>('/api/stores');
@@ -75,6 +78,7 @@ export function AdminSeats() {
   useEffect(() => {
     setEditing(null);
     setDraft(null);
+    setArranging(false);
     loadSeats().catch((err: Error) => setError(err.message));
   }, [loadSeats]);
 
@@ -184,6 +188,22 @@ export function AdminSeats() {
     });
   }
 
+  // ---- floor plan ----
+  function startArrange() {
+    cancel();
+    setArranging(true);
+    setNotice('');
+  }
+
+  function saveLayout(layout: Layout) {
+    void run(async () => {
+      await api(`/api/admin/stores/${storeId}/layout`, { method: 'PUT', body: layout });
+      await Promise.all([loadStores(), loadSeats()]);
+      setArranging(false);
+      return '座席の配置を保存しました。お客様と店員の座席マップにもすぐ反映されます。';
+    });
+  }
+
   const editingSeat = seats.find((s) => s.id === editing) ?? null;
 
   // The map previews the draft: the edited seat moves live, and a new seat appears where it will go.
@@ -253,21 +273,37 @@ export function AdminSeats() {
         <section className="card">
           <div className="row between">
             <h3>座席配置</h3>
-            {!editing ? (
-              <button className="btn primary" onClick={startAdd}>
-                ＋ 席を追加
-              </button>
+            {!editing && !arranging ? (
+              <div className="row">
+                {seats.length ? (
+                  <button className="btn" onClick={startArrange}>
+                    配置を編集
+                  </button>
+                ) : null}
+                <button className="btn primary" onClick={startAdd}>
+                  ＋ 席を追加
+                </button>
+              </div>
             ) : null}
           </div>
-          <p className="muted small">席をタップすると編集できます。利用中・離席中の席も番号や位置は変更できますが、削除は空席のときだけです。</p>
-          <SeatMap
-            seats={preview}
-            width={width}
-            mySeatId={null}
-            selectable={() => !busy}
-            onSelect={(seat) => (seat.id === NEW_ID ? undefined : startEdit(seat))}
-            seatClass={(seat) => (seat.id === editing ? 'seat-editing' : '')}
-          />
+          {arranging ? (
+            <FloorEditor seats={seats} width={width} height={height ?? 640} busy={busy} onSave={saveLayout} onCancel={() => setArranging(false)} />
+          ) : (
+            <>
+              <p className="muted small">
+                席をタップすると番号・種類を編集できます。位置は「配置を編集」でドラッグして動かせます。利用中・離席中の席も番号や位置は変更できますが、削除は空席のときだけです。
+              </p>
+              <SeatMap
+                seats={preview}
+                width={width}
+                height={height}
+                mySeatId={null}
+                selectable={() => !busy}
+                onSelect={(seat) => (seat.id === NEW_ID ? undefined : startEdit(seat))}
+                seatClass={(seat) => (seat.id === editing ? 'seat-editing' : '')}
+              />
+            </>
+          )}
 
           {draft && editing ? (
             <form className="form seat-editor" onSubmit={saveSeat}>
@@ -293,7 +329,7 @@ export function AdminSeats() {
                     value={draft.type}
                     onChange={(e) => {
                       const type = e.target.value as SeatType;
-                      // A fresh seat's suggested code follows its type (C-xx / S-xx).
+                      // A fresh seat's suggested code follows its type (C-xx / S-xx / T-xx).
                       const code = editing === NEW_ID && draft.code === nextCode(seats, draft.type) ? nextCode(seats, type) : draft.code;
                       setDraft({ ...draft, type, code });
                     }}

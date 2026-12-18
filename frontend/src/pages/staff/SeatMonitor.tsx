@@ -11,7 +11,7 @@ import { StorePicker } from './StorePicker';
 import { useStaffStore } from './staffStore';
 
 export function SeatMonitor() {
-  const { stores, store, storeId, setStoreId, error: storeError } = useStaffStore();
+  const { stores, store, storeId, setStoreId, error: storeError, reload: reloadStores } = useStaffStore();
   const [data, setData] = useState<StaffSeats | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -53,7 +53,9 @@ export function SeatMonitor() {
     onSessionEvent: scheduleLoad,
     onReconnect: scheduleLoad,
     onLayoutChanged: (changed) => {
-      if (changed === storeId) scheduleLoad();
+      if (changed !== storeId) return;
+      scheduleLoad();
+      reloadStores();
     },
     onConnectionChange: setConnected,
   });
@@ -62,7 +64,8 @@ export function SeatMonitor() {
   const limits = data?.limits ?? { usageMinutes: 120, awayMinutes: 30 };
   const occupied = seats.filter((s) => s.session);
   const timings = new Map(occupied.map((s) => [s.id, sessionTiming(s.session!, limits, now)]));
-  const byUrgency = [...occupied].sort((a, b) => timings.get(a.id)!.nextLeft - timings.get(b.id)!.nextLeft);
+  // A group holding several seats is listed once (under its first seat).
+  const byUrgency = occupied.filter((s, i) => occupied.findIndex((o) => o.session!.id === s.session!.id) === i).sort((a, b) => timings.get(a.id)!.nextLeft - timings.get(b.id)!.nextLeft);
 
   const vacant = seats.filter((s) => s.state === 'VACANT').length;
   const away = seats.filter((s) => s.state === 'AWAY').length;
@@ -74,9 +77,12 @@ export function SeatMonitor() {
 
   function handleReleased(seat: StaffSeat) {
     setSelectedId(null);
-    setNotice(`${seat.code} を解放しました。`);
+    const sessionId = seat.session?.id;
+    setNotice(`${groupCodes(seat)} を解放しました。`);
     setData((prev) =>
-      prev ? { ...prev, seats: prev.seats.map((s) => (s.id === seat.id ? { ...s, state: 'VACANT', session: null } : s)) } : prev,
+      prev
+        ? { ...prev, seats: prev.seats.map((s) => (s.id === seat.id || (sessionId && s.session?.id === sessionId) ? { ...s, state: 'VACANT', session: null } : s)) }
+        : prev,
     );
     void load();
   }
@@ -113,6 +119,7 @@ export function SeatMonitor() {
             <SeatMap
               seats={seats}
               width={store.layoutJson.width ?? 360}
+              height={store.layoutJson.height}
               mySeatId={null}
               selectable={(seat) => Boolean((seat as StaffSeat).session)}
               onSelect={(seat) => setSelectedId(seat.id)}
@@ -137,7 +144,7 @@ export function SeatMonitor() {
                   return (
                     <li key={seat.id}>
                       <button className="staff-row" onClick={() => setSelectedId(seat.id)}>
-                        <span className={`seat-chip seat-${seat.state.toLowerCase()}`}>{seat.code}</span>
+                        <span className={`seat-chip seat-${seat.state.toLowerCase()}`}>{groupCodes(seat)}</span>
                         <span className="grow">
                           <strong>{s.userName}</strong>
                           <span className="muted small">
@@ -225,7 +232,7 @@ function ReleaseSheet({ seat, limits, now, onClose, onReleased, onStale }: Sheet
           <div>
             <p className="muted">{SEAT_TYPE_LABEL[seat.type]}</p>
             <h2 id="release-title" className="seat-code">
-              {seat.code}
+              {groupCodes(seat)}
             </h2>
           </div>
           <span className={`tag ${session.state === 'AWAY' ? 'tag-away' : 'tag-active'}`}>
@@ -258,7 +265,7 @@ function ReleaseSheet({ seat, limits, now, onClose, onReleased, onStale }: Sheet
         {confirm ? (
           <div className="confirm">
             <p>
-              <strong>{seat.code}</strong> を強制的に解放しますか？お客様の画面にも「店員により解放されました」と表示されます。
+              <strong>{groupCodes(seat)}</strong> を強制的に解放しますか？お客様の画面にも「店員により解放されました」と表示されます。
             </p>
             <div className="row">
               <button className="btn" onClick={() => setConfirm(false)} disabled={busy}>
@@ -292,4 +299,10 @@ function Remaining({ label, ms }: { label: string; ms: number }) {
       <strong>{ms <= 0 ? '超過' : formatDuration(ms)}</strong>
     </div>
   );
+}
+
+/** Seat codes of the whole group holding this seat, e.g. "S-01・S-02". */
+function groupCodes(seat: StaffSeat): string {
+  const codes = seat.session?.seatCodes;
+  return codes && codes.length > 1 ? codes.join('・') : seat.code;
 }

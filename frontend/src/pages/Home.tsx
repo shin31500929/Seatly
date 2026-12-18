@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import { getEntryToken } from '../entryToken';
 import { useSeatSocket } from '../useSeatSocket';
 import type { AppNotification, CurrentSession, Seat, Session, StampDesign, Store } from '../types';
-import { RARITY_LABEL } from '../types';
+import { RARITY_LABEL, sessionSeats } from '../types';
 import { CheckInSheet } from './CheckInSheet';
 import { MySessionCard } from './MySessionCard';
 import { SeatLegend, SeatMap } from './SeatMap';
@@ -21,6 +22,9 @@ export function Home() {
   const [error, setError] = useState('');
   const [connected, setConnected] = useState(true);
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
+  // The seat whose QR code this browser scanned. Customers use that seat; they don't pick one on the map.
+  const [entryToken] = useState(getEntryToken);
+  const [scanned, setScanned] = useState<{ storeId: string; seatId: string } | null>(null);
 
   const session = current?.session ?? null;
 
@@ -67,6 +71,19 @@ export function Home() {
     void loadSeats(storeId);
   }, [storeId, loadSeats]);
 
+  useEffect(() => {
+    if (!entryToken) return;
+    api<{ storeId: string; seat: Seat }>('/api/entry/seat', { method: 'POST', body: { entryToken } })
+      .then(async (res) => {
+        setScanned({ storeId: res.storeId, seatId: res.seat.id });
+        setStoreId(res.storeId);
+        // Open the check-in sheet right away when the seat is free and no visit is under way.
+        const now = await api<CurrentSession>('/api/sessions/current').catch(() => null);
+        if (res.seat.state === 'VACANT' && !now?.session) setSelected(res.seat);
+      })
+      .catch((err: Error) => setError(err.message));
+  }, [entryToken]);
+
   const sessionId = session?.id;
   useEffect(() => {
     if (sessionId) void loadNotifications();
@@ -89,7 +106,10 @@ export function Home() {
     },
     onNotification: (n) => setNotifications((prev) => (prev.some((p) => p.id === n.id) ? prev : [n, ...prev])),
     onLayoutChanged: (changed) => {
-      if (changed === storeId) void loadSeats(storeId);
+      if (changed !== storeId) return;
+      void loadSeats(storeId);
+      // フロアの広さも変わることがあるので店舗情報も読み直す
+      api<Store[]>('/api/stores').then(setStores).catch(() => undefined);
     },
     onConnectionChange: setConnected,
   });
@@ -100,11 +120,13 @@ export function Home() {
     return Math.round((seats.filter((s) => s.state !== 'VACANT').length / seats.length) * 100);
   }, [seats]);
   const vacant = seats.filter((s) => s.state === 'VACANT').length;
+  const scannedSeat = scanned && scanned.storeId === storeId ? (seats.find((s) => s.id === scanned.seatId) ?? null) : null;
 
   function handleStarted(started: Session) {
     setSelected(null);
     setNotice('');
-    setSeats((prev) => prev.map((s) => (s.id === started.seatId ? { ...s, state: 'IN_USE' } : s)));
+    const taken = sessionSeats(started).map((s) => s.id);
+    setSeats((prev) => prev.map((s) => (taken.includes(s.id) ? { ...s, state: 'IN_USE' } : s)));
     void loadCurrent();
   }
 
@@ -138,7 +160,7 @@ export function Home() {
       {store ? (
         <section className="card">
           <div className="row between">
-            {stores.length > 1 && !session ? (
+            {stores.length > 1 && !session && !scanned ? (
               <select value={storeId} onChange={(e) => setStoreId(e.target.value)} aria-label="店舗">
                 {stores.map((s) => (
                   <option key={s.id} value={s.id}>
@@ -151,19 +173,38 @@ export function Home() {
             )}
             <span className="tag">混雑率 {occupancy}%</span>
           </div>
+          {!session && scannedSeat ? (
+            <div className="scanned-seat">
+              <div>
+                <span className="muted small">読み取った席</span>
+                <strong className="seat-code">{scannedSeat.code}</strong>
+              </div>
+              {scannedSeat.state === 'VACANT' ? (
+                <button className="btn primary" onClick={() => setSelected(scannedSeat)}>
+                  この席を利用する
+                </button>
+              ) : (
+                <span className="tag">利用中のため使えません</span>
+              )}
+            </div>
+          ) : null}
           <p className="muted">
             {session
               ? 'お席の状況はリアルタイムで更新されます。'
-              : vacant > 0
-                ? `空席 ${vacant} / ${seats.length}。緑の席をタップして利用を始めましょう。`
-                : '現在満席です。空き次第この画面に反映されます。'}
+              : scannedSeat && scannedSeat.state !== 'VACANT'
+                ? 'この席はほかの方が利用中です。空いている席（緑）に貼ってあるQRコードを読み取ってください。'
+                : scannedSeat
+                  ? `空席 ${vacant} / ${seats.length}。ほかの席を使うときは、その席のQRコードを読み取ってください。`
+                  : `空席 ${vacant} / ${seats.length}。使いたい席に貼ってあるQRコードを、スマートフォンのカメラで読み取ってください。`}
           </p>
           <SeatMap
             seats={seats}
             width={store.layoutJson.width ?? 360}
-            mySeatId={session?.seatId ?? null}
-            selectable={!session}
-            onSelect={setSelected}
+            height={store.layoutJson.height}
+            mySeatId={session ? sessionSeats(session).map((s) => s.id) : null}
+            selectable={false}
+            onSelect={() => undefined}
+            seatClass={(seat) => (!session && seat.id === scannedSeat?.id ? 'seat-scanned' : '')}
           />
           <SeatLegend />
         </section>
@@ -171,9 +212,12 @@ export function Home() {
         <p className="muted">読み込み中…</p>
       ) : null}
 
-      {selected && store ? (
+      {selected && store && entryToken ? (
         <CheckInSheet
-          seat={selected}
+          seat={seats.find((s) => s.id === selected.id) ?? selected}
+          seats={seats}
+          layout={{ width: store.layoutJson.width ?? 360, height: store.layoutJson.height }}
+          entryToken={entryToken}
           storeId={store.id}
           usageMinutes={current?.limits.usageMinutes ?? 120}
           onClose={() => setSelected(null)}

@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { prisma } from './lib/prisma.js';
 import { getSocket } from './socket.js';
 import { displayName, nameKey } from './customerAuth.js';
-import { isOnStoreNetwork, isValidNetwork, normalizeIp, splitNetworks } from './entryAuth.js';
+import { createSeatQrToken, isOnStoreNetwork, isValidNetwork, normalizeIp, splitNetworks } from './entryAuth.js';
 
 /**
  * 管理者コンソール用 API（/api/admin 配下、ADMIN のみ。認証・権限は app.ts で付与）。
@@ -16,7 +16,7 @@ import { isOnStoreNetwork, isValidNetwork, normalizeIp, splitNetworks } from './
  */
 export const adminRouter = Router();
 
-const DEFAULT_LAYOUT = JSON.stringify({ width: 360, height: 640 });
+const DEFAULT_LAYOUT = JSON.stringify({ width: 360, height: 400 });
 
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';
@@ -124,6 +124,72 @@ adminRouter.patch('/seats/:seatId', async (req, res) => {
     }
     throw error;
   }
+});
+
+/**
+ * 配置図エディタの保存。フロアの広さと全席の位置をまとめて書き換える。
+ * 位置だけを変えるので、利用中・離席中の席も動かせる（利用状態には触れない）。
+ */
+const layoutSchema = z.object({
+  width: z.number().int().min(200).max(2000),
+  height: z.number().int().min(120).max(2000),
+  seats: z
+    .array(z.object({ id: z.string().min(1), x: z.number().int().min(0).max(2000), y: z.number().int().min(0).max(2000) }))
+    .max(500),
+});
+
+adminRouter.put('/stores/:storeId/layout', async (req, res) => {
+  const parsed = layoutSchema.safeParse(req.body);
+  if (!parsed.success) return invalid(res, parsed.error);
+  const { width, height, seats } = parsed.data;
+  const storeId = String(req.params.storeId);
+  const store = await prisma.store.findUnique({ where: { id: storeId }, include: { seats: { select: { id: true } } } });
+  if (!store) {
+    res.status(404).json({ message: 'Store not found' });
+    return;
+  }
+  const own = new Set(store.seats.map((s) => s.id));
+  if (seats.some((s) => !own.has(s.id)) || new Set(seats.map((s) => s.id)).size !== seats.length) {
+    res.status(400).json({ message: 'Unknown seat' });
+    return;
+  }
+  if (seats.some((s) => s.x >= width || s.y >= height)) {
+    res.status(400).json({ message: 'Seat outside the floor' });
+    return;
+  }
+  // 背景画像など、ほかの配置情報は残す
+  let layout: Record<string, unknown> = {};
+  try {
+    layout = JSON.parse(store.layoutJson) ?? {};
+  } catch {
+    layout = {};
+  }
+  await prisma.$transaction([
+    prisma.store.update({ where: { id: storeId }, data: { layoutJson: JSON.stringify({ ...layout, width, height }) } }),
+    ...seats.map((s) => prisma.seat.update({ where: { id: s.id }, data: { x: s.x, y: s.y } })),
+  ]);
+  emitLayoutChanged(storeId);
+  res.json({ width, height, seats: seats.length });
+});
+
+/** 席に貼るQRコード（席ごと）。印刷は管理者だけが行う。 */
+adminRouter.get('/stores/:storeId/seat-qr', async (req, res) => {
+  const storeId = String(req.params.storeId);
+  const store = await prisma.store.findUnique({
+    where: { id: storeId },
+    include: { wifiNetworks: { select: { id: true, name: true }, orderBy: { name: 'asc' } }, seats: { orderBy: { code: 'asc' } } },
+  });
+  if (!store) {
+    res.status(404).json({ message: 'Store not found' });
+    return;
+  }
+  res.json({
+    storeId: store.id,
+    entryOpenTime: store.entryOpenTime,
+    entryCloseTime: store.entryCloseTime,
+    wifiNetworks: store.wifiNetworks,
+    seats: store.seats.map((s) => ({ id: s.id, code: s.code, type: s.type, token: createSeatQrToken(s.id) })),
+  });
 });
 
 adminRouter.delete('/seats/:seatId', async (req, res) => {

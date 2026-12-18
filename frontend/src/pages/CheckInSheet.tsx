@@ -1,8 +1,8 @@
 import { useState, type FormEvent } from 'react';
+import { SeatMap } from './SeatMap';
 import { api } from '../api';
-import { getEntryToken, saveEntryToken } from '../entryToken';
 import type { Gender, Seat, Session } from '../types';
-import { SEAT_TYPE_LABEL } from '../types';
+import { capacityRangeFor, seatCapacity, SEAT_TYPE_LABEL } from '../types';
 
 const GENDERS: { value: Gender; label: string }[] = [
   { value: 'NO_ANSWER', label: '回答しない' },
@@ -13,19 +13,41 @@ const GENDERS: { value: Gender; label: string }[] = [
 
 type Props = {
   seat: Seat;
+  /** All seats of the store, for picking more seats for a group. */
+  seats: Seat[];
+  layout: { width: number; height?: number };
+  /** Token from the QR code on this seat (see entryToken.ts). */
+  entryToken: string;
   storeId: string;
   usageMinutes: number;
   onClose: () => void;
   onStarted: (session: Session) => void;
 };
 
-export function CheckInSheet({ seat, storeId, usageMinutes, onClose, onStarted }: Props) {
-  const [entryToken, setEntryToken] = useState(getEntryToken);
-  const [peopleCount, setPeopleCount] = useState(seat.type === 'SOFA2' ? 2 : 1);
+export function CheckInSheet({ seat, seats, layout, entryToken, storeId, usageMinutes, onClose, onStarted }: Props) {
+  const [peopleCount, setPeopleCount] = useState(1);
+  // Seats the group takes besides the one whose QR was scanned.
+  const [extra, setExtra] = useState<string[]>([]);
+
+  const extraSeats = seats.filter((s) => extra.includes(s.id) && s.id !== seat.id);
+  const capacity = seatCapacity(seat.type) + extraSeats.reduce((sum, s) => sum + seatCapacity(s.type), 0);
+  const range = capacityRangeFor(peopleCount);
+  const fits = capacity >= range.min && capacity <= range.max;
+  const canAdd = (s: Seat) => s.id !== seat.id && (extra.includes(s.id) || (s.state === 'VACANT' && capacity + seatCapacity(s.type) <= range.max));
+
+  function changePeople(next: number) {
+    const n = Math.min(8, Math.max(1, next));
+    setPeopleCount(n);
+    // Drop added seats when the party gets smaller than the seats it holds.
+    if (capacity > capacityRangeFor(n).max) setExtra([]);
+  }
+
+  function toggle(s: Seat) {
+    setExtra((prev) => (prev.includes(s.id) ? prev.filter((id) => id !== s.id) : [...prev, s.id]));
+  }
   const [gender, setGender] = useState<Gender>('NO_ANSWER');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const scanned = getEntryToken() !== '';
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -34,9 +56,8 @@ export function CheckInSheet({ seat, storeId, usageMinutes, onClose, onStarted }
     try {
       const session = await api<Session>('/api/sessions/start', {
         method: 'POST',
-        body: { storeId, seatId: seat.id, peopleCount, gender, entryMethod: 'QR', entryToken: entryToken.trim() },
+        body: { storeId, seatId: seat.id, extraSeatIds: extraSeats.map((s) => s.id), peopleCount, gender, entryMethod: 'QR', entryToken },
       });
-      saveEntryToken(entryToken.trim());
       onStarted(session);
     } catch (err) {
       setError((err as Error).message);
@@ -54,39 +75,40 @@ export function CheckInSheet({ seat, storeId, usageMinutes, onClose, onStarted }
           利用時間は{usageMinutes / 60}時間です（残り10分を切ると1回だけ延長できます）。利用開始には<strong>店舗のWi-Fiへの接続</strong>が必要です。
         </p>
 
-        <label>
-          入店コード
-          {scanned ? (
-            <span className="ok-line">✓ 店内QRコードを読み取り済み</span>
-          ) : (
-            <>
-              <input
-                required
-                value={entryToken}
-                placeholder="店内のQRコードを読み取ってください"
-                onChange={(e) => setEntryToken(e.target.value)}
-              />
-              {import.meta.env.DEV ? (
-                <p className="muted">
-                  開発用: バックエンドの <code>npm run prisma:seed</code> が出力する入店URLを開くと読み取り済みになります。
-                </p>
-              ) : null}
-            </>
-          )}
-        </label>
+        <p className="ok-line">✓ 席のQRコードを読み取り済み</p>
 
         <label>
           人数
           <div className="stepper">
-            <button type="button" className="btn" onClick={() => setPeopleCount((n) => Math.max(1, n - 1))} aria-label="減らす">
+            <button type="button" className="btn" onClick={() => changePeople(peopleCount - 1)} aria-label="減らす">
               −
             </button>
             <output>{peopleCount}名</output>
-            <button type="button" className="btn" onClick={() => setPeopleCount((n) => Math.min(8, n + 1))} aria-label="増やす">
+            <button type="button" className="btn" onClick={() => changePeople(peopleCount + 1)} aria-label="増やす">
               ＋
             </button>
           </div>
         </label>
+
+        <div className="group-seats">
+          <p className={fits ? 'ok-line' : 'muted'}>
+            {fits
+              ? `✓ ${peopleCount}名で ${[seat, ...extraSeats].map((s) => s.code).join('・')}（${capacity}名分）を使います`
+              : `${peopleCount}名の場合、あと${range.min - capacity}〜${range.max - capacity}名分の空席を地図で選んでください`}
+          </p>
+          <p className="muted small">カウンターは1名、テーブル・テラスは2名の席です。確保できるのは人数以上の最初の偶数人数分までです。</p>
+          {peopleCount > seatCapacity(seat.type) || extraSeats.length ? (
+            <SeatMap
+              seats={seats}
+              width={layout.width}
+              height={layout.height}
+              mySeatId={null}
+              selectable={canAdd}
+              onSelect={toggle}
+              seatClass={(s) => (s.id === seat.id ? 'seat-scanned' : extra.includes(s.id) ? 'seat-picked' : '')}
+            />
+          ) : null}
+        </div>
 
         <label>
           性別（任意）
@@ -105,8 +127,8 @@ export function CheckInSheet({ seat, storeId, usageMinutes, onClose, onStarted }
           <button type="button" className="btn" onClick={onClose} disabled={busy}>
             キャンセル
           </button>
-          <button type="submit" className="btn primary grow" disabled={busy || !entryToken.trim()}>
-            {busy ? '処理中…' : 'この席で利用開始'}
+          <button type="submit" className="btn primary grow" disabled={busy || !fits}>
+            {busy ? '処理中…' : extraSeats.length ? `${extraSeats.length + 1}席で利用開始` : 'この席で利用開始'}
           </button>
         </div>
       </form>

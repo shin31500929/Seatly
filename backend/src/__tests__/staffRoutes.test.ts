@@ -7,7 +7,7 @@ vi.mock('../socket.js', () => ({ getSocket: () => ({ emit: vi.fn(), to: () => ({
 const { prisma } = await import('../lib/prisma.js');
 const { app } = await import('../app.js');
 const { signJwt } = await import('../auth.js');
-const { createStoreQrToken } = await import('../entryAuth.js');
+const { createSeatQrToken } = await import('../entryAuth.js');
 
 async function setup() {
   await prisma.notification.deleteMany();
@@ -39,7 +39,7 @@ async function setup() {
   const started = await request(app)
     .post('/api/sessions/start')
     .set('Authorization', `Bearer ${customerToken}`)
-    .send({ storeId: store.id, seatId: a1.id, peopleCount: 2, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createStoreQrToken(store.id) })
+    .send({ storeId: store.id, seatId: a1.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createSeatQrToken(a1.id) })
     .expect(201);
 
   return { store, a1, a2, customerToken, staffToken, adminToken, sessionId: started.body.id as string };
@@ -51,9 +51,19 @@ beforeEach(async () => {
 });
 
 describe('staff routes', () => {
-  it('shows staff the entry QR with the store entry settings and their own connection', async () => {
+  it('gives admins (not staff) one QR per seat of the store', async () => {
+    await request(app).get(`/api/admin/stores/${ctx.store.id}/seat-qr`).set('Authorization', `Bearer ${ctx.staffToken}`).expect(403);
+    const qr = await request(app).get(`/api/admin/stores/${ctx.store.id}/seat-qr`).set('Authorization', `Bearer ${ctx.adminToken}`).expect(200);
+    expect(qr.body.seats).toEqual([
+      { id: ctx.a1.id, code: 'A1', type: 'COUNTER', token: createSeatQrToken(ctx.a1.id) },
+      { id: ctx.a2.id, code: 'A2', type: 'COUNTER', token: createSeatQrToken(ctx.a2.id) },
+    ]);
+    expect(qr.body.wifiNetworks).toEqual([{ id: expect.any(String), name: 'テストWi-Fi' }]);
+  });
+
+  it('shows staff the store entry settings and their own connection', async () => {
     const res = await request(app).get(`/api/staff/stores/${ctx.store.id}/entry-qr`).set('Authorization', `Bearer ${ctx.staffToken}`).expect(200);
-    expect(res.body.token).toBe(createStoreQrToken(ctx.store.id));
+    expect(res.body.seats).toBeUndefined();
     expect(res.body.wifiNetworks).toEqual([{ id: expect.any(String), name: 'テストWi-Fi' }]);
     expect(res.body.entryOpenTime).toBeNull();
     expect(res.body.clientWifiName).toBe('テストWi-Fi');
@@ -91,7 +101,7 @@ describe('staff routes', () => {
     expect(res.body.seats.map((s: { code: string }) => s.code)).toEqual(['A1', 'A2']);
     const [a1, a2] = res.body.seats;
     expect(a1.state).toBe(SeatState.IN_USE);
-    expect(a1.session).toMatchObject({ id: ctx.sessionId, state: SessionState.ACTIVE, peopleCount: 2, userName: '山田' });
+    expect(a1.session).toMatchObject({ id: ctx.sessionId, state: SessionState.ACTIVE, peopleCount: 1, userName: '山田', seatCodes: ['A1'] });
     expect(a1.session.user).toBeUndefined();
     expect(a2.session).toBeNull();
   });
@@ -106,5 +116,18 @@ describe('staff routes', () => {
     expect(res.body.seats[0]).toMatchObject({ state: SeatState.VACANT, session: null });
     const history = await prisma.usageHistory.findUniqueOrThrow({ where: { sessionId: ctx.sessionId } });
     expect(history.forced).toBe(true);
+  });
+});
+
+describe('staff and admin screens off the store Wi-Fi', () => {
+  it('work from any network (only customers need the store Wi-Fi)', async () => {
+    await prisma.wifiNetwork.updateMany({ data: { addresses: '203.0.113.0/24' } });
+    const staff = { Authorization: `Bearer ${ctx.staffToken}` };
+    const admin = { Authorization: `Bearer ${ctx.adminToken}` };
+    await request(app).get(`/api/staff/stores/${ctx.store.id}/seats`).set(staff).expect(200);
+    await request(app).get(`/api/staff/stores/${ctx.store.id}/entry-qr`).set(staff).expect(200);
+    await request(app).get(`/api/admin/stores/${ctx.store.id}/seat-qr`).set(admin).expect(200);
+    await request(app).patch(`/api/admin/seats/${ctx.a2.id}`).set(admin).send({ x: 120 }).expect(200);
+    await request(app).post(`/api/staff/sessions/${ctx.sessionId}/force-end`).set(staff).expect(200);
   });
 });
