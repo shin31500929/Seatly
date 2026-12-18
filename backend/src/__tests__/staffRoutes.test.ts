@@ -30,7 +30,7 @@ async function setup() {
   await prisma.seat.create({ data: { storeId: other.id, code: 'B1', type: SeatType.COUNTER, x: 0, y: 0 } });
 
   const customer = await prisma.user.create({ data: { email: 'c@test.local', passwordHash: 'x', name: '山田' } });
-  const staff = await prisma.user.create({ data: { email: 's@test.local', passwordHash: 'x', name: '店員', role: Role.STAFF } });
+  const staff = await prisma.user.create({ data: { email: 's@test.local', passwordHash: 'x', name: '店員', role: Role.STAFF, storeId: store.id } });
   const customerToken = signJwt({ id: customer.id, role: Role.USER, email: customer.email, name: customer.name });
   const staffToken = signJwt({ id: staff.id, role: Role.STAFF, email: staff.email, name: staff.name });
   const admin = await prisma.user.create({ data: { email: 'a@test.local', passwordHash: 'x', name: '管理者', role: Role.ADMIN } });
@@ -42,7 +42,7 @@ async function setup() {
     .send({ storeId: store.id, seatId: a1.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createSeatQrToken(a1.id) })
     .expect(201);
 
-  return { store, a1, a2, customerToken, staffToken, adminToken, sessionId: started.body.id as string };
+  return { store, other, staff, a1, a2, customerToken, staffToken, adminToken, sessionId: started.body.id as string };
 }
 
 let ctx: Awaited<ReturnType<typeof setup>>;
@@ -94,11 +94,11 @@ describe('staff routes', () => {
   });
 
   it('refuses the staff seat list to customers', async () => {
-    await request(app).get(`/api/staff/stores/${ctx.store.id}/seats`).set('Authorization', `Bearer ${ctx.customerToken}`).expect(403);
+    await request(app).get('/api/staff/seats').set('Authorization', `Bearer ${ctx.customerToken}`).expect(403);
   });
 
   it('lists the store seats with the open session on each', async () => {
-    const res = await request(app).get(`/api/staff/stores/${ctx.store.id}/seats`).set('Authorization', `Bearer ${ctx.staffToken}`).expect(200);
+    const res = await request(app).get('/api/staff/seats').set('Authorization', `Bearer ${ctx.staffToken}`).expect(200);
     expect(res.body.limits).toMatchObject({ usageMinutes: 120, awayMinutes: 30, extensionMinutes: 60, maxExtensions: 1 });
     expect(res.body.seats.map((s: { code: string }) => s.code)).toEqual(['A1', 'A2']);
     const [a1, a2] = res.body.seats;
@@ -108,13 +108,34 @@ describe('staff routes', () => {
     expect(a2.session).toBeNull();
   });
 
-  it('answers 404 for an unknown store', async () => {
-    await request(app).get('/api/staff/stores/nope/seats').set('Authorization', `Bearer ${ctx.staffToken}`).expect(404);
+  it('shows staff only their own store, with no store to pick', async () => {
+    const res = await request(app).get('/api/staff/seats').set('Authorization', `Bearer ${ctx.staffToken}`).expect(200);
+    expect(res.body.store).toEqual({ id: ctx.store.id, name: 'テスト店', layoutJson: {} });
+    await request(app).get(`/api/staff/stores/${ctx.other.id}/seats`).set('Authorization', `Bearer ${ctx.staffToken}`).expect(404);
+  });
+
+  it('tells staff with no store assigned to ask an admin', async () => {
+    await prisma.user.update({ where: { id: ctx.staff.id }, data: { storeId: null } });
+    const res = await request(app).get('/api/staff/seats').set('Authorization', `Bearer ${ctx.staffToken}`).expect(409);
+    expect(res.body.message).toBe('No store assigned');
+    await request(app).post(`/api/staff/sessions/${ctx.sessionId}/force-end`).set('Authorization', `Bearer ${ctx.staffToken}`).expect(409);
+  });
+
+  it('does not let staff release a seat in another store', async () => {
+    await prisma.user.update({ where: { id: ctx.staff.id }, data: { storeId: ctx.other.id } });
+    await request(app).post(`/api/staff/sessions/${ctx.sessionId}/force-end`).set('Authorization', `Bearer ${ctx.staffToken}`).expect(404);
+    const session = await prisma.session.findUniqueOrThrow({ where: { id: ctx.sessionId } });
+    expect(session.state).toBe(SessionState.ACTIVE);
+  });
+
+  it('counts only their own store on the dashboard', async () => {
+    const res = await request(app).get('/api/staff/dashboard').set('Authorization', `Bearer ${ctx.staffToken}`).expect(200);
+    expect(res.body).toMatchObject({ activeUsers: 1, vacantSeats: 1, congestionRate: 50 });
   });
 
   it('force-ends a session, frees the seat and drops it from the staff list', async () => {
     await request(app).post(`/api/staff/sessions/${ctx.sessionId}/force-end`).set('Authorization', `Bearer ${ctx.staffToken}`).expect(200);
-    const res = await request(app).get(`/api/staff/stores/${ctx.store.id}/seats`).set('Authorization', `Bearer ${ctx.staffToken}`).expect(200);
+    const res = await request(app).get('/api/staff/seats').set('Authorization', `Bearer ${ctx.staffToken}`).expect(200);
     expect(res.body.seats[0]).toMatchObject({ state: SeatState.VACANT, session: null });
     const history = await prisma.usageHistory.findUniqueOrThrow({ where: { sessionId: ctx.sessionId } });
     expect(history.forced).toBe(true);
@@ -125,7 +146,7 @@ describe('staff and admin are fully separate', () => {
   it('keeps admins out of the staff APIs and staff out of the admin APIs', async () => {
     const staff = { Authorization: `Bearer ${ctx.staffToken}` };
     const admin = { Authorization: `Bearer ${ctx.adminToken}` };
-    await request(app).get(`/api/staff/stores/${ctx.store.id}/seats`).set(admin).expect(403);
+    await request(app).get('/api/staff/seats').set(admin).expect(403);
     await request(app).get('/api/staff/dashboard').set(admin).expect(403);
     await request(app).post(`/api/staff/sessions/${ctx.sessionId}/force-end`).set(admin).expect(403);
     await request(app).get(`/api/staff/stores/${ctx.store.id}/entry-qr`).set(staff).expect(404);
@@ -139,7 +160,7 @@ describe('staff and admin screens off the store Wi-Fi', () => {
     await prisma.wifiNetwork.updateMany({ data: { addresses: '203.0.113.0/24' } });
     const staff = { Authorization: `Bearer ${ctx.staffToken}` };
     const admin = { Authorization: `Bearer ${ctx.adminToken}` };
-    await request(app).get(`/api/staff/stores/${ctx.store.id}/seats`).set(staff).expect(200);
+    await request(app).get('/api/staff/seats').set(staff).expect(200);
     await request(app).get(`/api/admin/stores/${ctx.store.id}/entry-settings`).set(admin).expect(200);
     await request(app).get(`/api/admin/stores/${ctx.store.id}/seat-qr`).set(admin).expect(200);
     await request(app).patch(`/api/admin/seats/${ctx.a2.id}`).set(admin).send({ x: 120 }).expect(200);

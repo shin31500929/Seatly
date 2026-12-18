@@ -212,7 +212,22 @@ adminRouter.delete('/seats/:seatId', async (req, res) => {
 
 // ---- アカウント ----
 
-const userSelect = { id: true, email: true, name: true, birthDate: true, role: true, createdAt: true } as const;
+const userSelect = {
+  id: true,
+  email: true,
+  name: true,
+  birthDate: true,
+  role: true,
+  createdAt: true,
+  /** 店員の担当店舗 */
+  store: { select: { id: true, name: true } },
+} as const;
+
+/** 担当店舗は店員だけが持つ。存在しない店舗なら false。 */
+async function storeExists(storeId: string | null | undefined): Promise<boolean> {
+  if (!storeId) return true;
+  return (await prisma.store.count({ where: { id: storeId } })) === 1;
+}
 
 adminRouter.get('/users', async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
@@ -236,15 +251,21 @@ const createUserSchema = z.object({
   email: z.string().trim().toLowerCase().email().max(254),
   password,
   role: z.nativeEnum(Role),
+  /** 店員の担当店舗（店員以外は無視） */
+  storeId: z.string().min(1).nullable().optional(),
 });
 
 adminRouter.post('/users', async (req, res) => {
   const parsed = createUserSchema.safeParse(req.body);
   if (!parsed.success) return invalid(res, parsed.error);
-  const { password: plain, ...data } = parsed.data;
+  const { password: plain, storeId, ...data } = parsed.data;
+  if (!(await storeExists(storeId))) {
+    res.status(400).json({ message: 'Unknown store' });
+    return;
+  }
   try {
     const user = await prisma.user.create({
-      data: { ...data, passwordHash: await bcrypt.hash(plain, 10) },
+      data: { ...data, storeId: data.role === Role.STAFF ? (storeId ?? null) : null, passwordHash: await bcrypt.hash(plain, 10) },
       select: userSelect,
     });
     res.status(201).json(user);
@@ -261,6 +282,8 @@ const updateUserSchema = z.object({
   name: z.string().trim().min(1).max(40).optional(),
   role: z.nativeEnum(Role).optional(),
   password: password.optional(),
+  /** 店員の担当店舗。null で未設定に戻す */
+  storeId: z.string().min(1).nullable().optional(),
 });
 
 adminRouter.patch('/users/:userId', async (req, res) => {
@@ -277,7 +300,16 @@ adminRouter.patch('/users/:userId', async (req, res) => {
     res.status(404).json({ message: 'User not found' });
     return;
   }
-  const { password: plain, ...data } = parsed.data;
+  const { password: plain, storeId, ...data } = parsed.data;
+  const nextRole = data.role ?? exists.role;
+  if (storeId !== undefined && storeId !== null && nextRole !== Role.STAFF) {
+    res.status(400).json({ message: 'Only staff have a store' });
+    return;
+  }
+  if (!(await storeExists(storeId))) {
+    res.status(400).json({ message: 'Unknown store' });
+    return;
+  }
   const customerLogin = exists.birthDate !== null && exists.email === null;
   // メールアドレスのない（生年月日でログインする）お客さまは店員・管理者にできない
   if (customerLogin && data.role && data.role !== Role.USER) {
@@ -294,6 +326,8 @@ adminRouter.patch('/users/:userId', async (req, res) => {
       where: { id: userId },
       data: {
         ...data,
+        // 店員でなくなったら担当店舗も外す
+        ...(nextRole !== Role.STAFF ? { storeId: null } : storeId !== undefined ? { storeId } : {}),
         // お客さまの名前を変えたら照合用の名前も変える
         ...(data.name && customerLogin ? { name: displayName(data.name), nameKey: nameKey(data.name) } : {}),
         ...(plain ? { passwordHash: await bcrypt.hash(plain, 10) } : {}),

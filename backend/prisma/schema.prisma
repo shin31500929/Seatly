@@ -63,6 +63,9 @@ model User {
   birthDate    String?
   nameKey      String?
   role         Role               @default(USER)
+  /// 店員の担当店舗（管理者が「アカウント」で設定）。店員画面はこの店舗だけを表示する。店舗を消すと未設定に戻る
+  storeId      String?
+  store        Store?             @relation(fields: [storeId], references: [id], onDelete: SetNull)
   sessions     Session[]
   stamps       StampAcquisition[]
   histories    UsageHistory[]
@@ -82,6 +85,8 @@ model Store {
   wifiNetworks   WifiNetwork[]
   seats      Seat[]
   sessions   Session[]
+  /// この店舗を担当する店員
+  staff      User[]
   createdAt  DateTime @default(now())
 }
 

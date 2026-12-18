@@ -1190,3 +1190,19 @@ select {
     0 0 0 6px var(--mine);
   z-index: 1;
 }
+
+.store-assign {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  font-weight: normal;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}
+
+.store-assign select {
+  width: auto;
+  padding: 4px 8px;
+}

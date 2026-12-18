@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from '../../api';
 import { formatDate } from '../../format';
-import type { AdminUser, Role } from '../../types';
+import type { AdminUser, Role, Store } from '../../types';
 import { ROLE_LABEL } from '../../types';
 
 const ROLES = Object.keys(ROLE_LABEL) as Role[];
 
 type Filter = Role | 'ALL';
 
-/** 店員・管理者アカウントの作成と、権限・パスワードの変更。 */
+/** 店員・管理者アカウントの作成と、権限・担当店舗・パスワードの変更。 */
 export function AdminAccounts() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [query, setQuery] = useState('');
@@ -19,6 +19,13 @@ export function AdminAccounts() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [stores, setStores] = useState<Store[]>([]);
+
+  useEffect(() => {
+    api<Store[]>('/api/stores')
+      .then(setStores)
+      .catch((err: Error) => setError(err.message));
+  }, []);
 
   const load = useCallback(async () => {
     const params = new URLSearchParams();
@@ -55,6 +62,14 @@ export function AdminAccounts() {
     });
   }
 
+  function changeStore(user: AdminUser, storeId: string) {
+    void run(async () => {
+      await api(`/api/admin/users/${user.id}`, { method: 'PATCH', body: { storeId: storeId || null } });
+      const name = stores.find((s) => s.id === storeId)?.name;
+      return name ? `${user.name} さんの担当店舗を「${name}」にしました。` : `${user.name} さんの担当店舗を未設定にしました。`;
+    });
+  }
+
   return (
     <>
       {error ? (
@@ -71,6 +86,7 @@ export function AdminAccounts() {
       {adding ? (
         <NewAccountForm
           busy={busy}
+          stores={stores}
           onCancel={() => setAdding(false)}
           onSubmit={(body) =>
             run(async () => {
@@ -92,7 +108,7 @@ export function AdminAccounts() {
           ) : null}
         </div>
         <p className="muted small">
-          お客さまはログイン画面から自分で登録します。店員・管理者のアカウントはここで作成するか、登録済みのアカウントの権限を変更してください。
+          お客さまはログイン画面から自分で登録します。店員・管理者のアカウントはここで作成するか、登録済みのアカウントの権限を変更してください。店員には担当店舗を設定してください。店員画面には担当店舗の座席だけが表示されます。
         </p>
         <div className="row search-row">
           <input type="search" placeholder="名前・メールで検索" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="検索" />
@@ -118,6 +134,20 @@ export function AdminAccounts() {
                   <strong>{u.name}</strong>
                   <div className="muted small">{u.email ?? (u.birthDate ? `生年月日 ${u.birthDate.replaceAll('-', '/')}` : '')}</div>
                   <div className="muted small">登録 {formatDate(u.createdAt)}</div>
+                  {u.role === 'STAFF' ? (
+                    <label className="store-assign small">
+                      担当店舗
+                      <select value={u.store?.id ?? ''} disabled={busy} onChange={(e) => changeStore(u, e.target.value)} aria-label={`${u.name} の担当店舗`}>
+                        <option value="">未設定</option>
+                        {stores.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                      {!u.store ? <span className="error">未設定のままだと店員画面を使えません</span> : null}
+                    </label>
+                  ) : null}
                   {!u.email ? null : resetFor === u.id ? (
                     <PasswordReset
                       busy={busy}
@@ -160,14 +190,24 @@ export function AdminAccounts() {
   );
 }
 
-type NewAccount = { name: string; email: string; password: string; role: Role };
+type NewAccount = { name: string; email: string; password: string; role: Role; storeId?: string | null };
 
-function NewAccountForm({ busy, onSubmit, onCancel }: { busy: boolean; onSubmit: (body: NewAccount) => void; onCancel: () => void }) {
-  const [form, setForm] = useState<NewAccount>({ name: '', email: '', password: '', role: 'STAFF' });
+function NewAccountForm({
+  busy,
+  stores,
+  onSubmit,
+  onCancel,
+}: {
+  busy: boolean;
+  stores: Store[];
+  onSubmit: (body: NewAccount) => void;
+  onCancel: () => void;
+}) {
+  const [form, setForm] = useState<NewAccount>({ name: '', email: '', password: '', role: 'STAFF', storeId: '' });
 
   function submit(e: FormEvent) {
     e.preventDefault();
-    onSubmit({ ...form, name: form.name.trim(), email: form.email.trim() });
+    onSubmit({ ...form, name: form.name.trim(), email: form.email.trim(), storeId: form.role === 'STAFF' ? form.storeId || null : null });
   }
 
   return (
@@ -203,6 +243,21 @@ function NewAccountForm({ busy, onSubmit, onCancel }: { busy: boolean; onSubmit:
           ))}
         </select>
       </label>
+      {form.role === 'STAFF' ? (
+        <label>
+          担当店舗
+          <select required value={form.storeId ?? ''} onChange={(e) => setForm({ ...form, storeId: e.target.value })}>
+            <option value="" disabled>
+              店舗を選んでください
+            </option>
+            {stores.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      ) : null}
       <div className="row">
         <button type="button" className="btn grow" onClick={onCancel}>
           やめる

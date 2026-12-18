@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../../api';
+import { ApiError, api } from '../../api';
 import { formatDuration, formatTime } from '../../format';
 import { useNow } from '../../useNow';
 import { useSeatSocket } from '../../useSeatSocket';
@@ -7,32 +7,37 @@ import type { StaffSeat, StaffSeats } from '../../types';
 import { SEAT_TYPE_LABEL } from '../../types';
 import { SeatLegend, SeatMap } from '../SeatMap';
 import { ALERT_MS, sessionTiming, shortLeft } from './seatTiming';
-import { StorePicker } from '../../shared/StorePicker';
-import { STAFF_STORE_KEY, useStoreSelection } from '../../shared/storeSelection';
 
+/** 店員の座席モニター。表示するのは、管理者がこの店員アカウントに設定した担当店舗だけ。 */
 export function SeatMonitor() {
-  const { stores, store, storeId, setStoreId, error: storeError, reload: reloadStores } = useStoreSelection(STAFF_STORE_KEY);
   const [data, setData] = useState<StaffSeats | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState('');
+  const [noStore, setNoStore] = useState(false);
   const [notice, setNotice] = useState('');
   const [connected, setConnected] = useState(true);
   const now = useNow(1000);
 
   const load = useCallback(async () => {
-    if (!storeId) return;
     try {
-      setData(await api<StaffSeats>(`/api/staff/stores/${storeId}/seats`));
+      setData(await api<StaffSeats>('/api/staff/seats'));
+      setNoStore(false);
       setError('');
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setData(null);
+        setNoStore(true);
+        setError('');
+        return;
+      }
       setError((err as Error).message);
     }
-  }, [storeId]);
+  }, []);
 
   useEffect(() => {
-    setData(null);
     void load();
   }, [load]);
+  const store = data?.store;
 
   // Seat and session events arrive in bursts (seat:updated + session:*), so refetch once per burst.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -52,10 +57,9 @@ export function SeatMonitor() {
     },
     onSessionEvent: scheduleLoad,
     onReconnect: scheduleLoad,
+    // 担当店舗の配置が変わったとき、または担当店舗がまだないとき（設定されたかもしれない）に読み直す
     onLayoutChanged: (changed) => {
-      if (changed !== storeId) return;
-      scheduleLoad();
-      reloadStores();
+      if (!store || changed === store.id) scheduleLoad();
     },
     onConnectionChange: setConnected,
   });
@@ -87,7 +91,7 @@ export function SeatMonitor() {
     void load();
   }
 
-  const shownError = storeError || error;
+  const shownError = error;
 
   return (
     <>
@@ -107,7 +111,7 @@ export function SeatMonitor() {
         <>
           <section className="card">
             <div className="row between">
-              <StorePicker stores={stores} storeId={storeId} onChange={setStoreId} />
+              <h2>{store.name}</h2>
               <span className="tag">混雑率 {occupancy}%</span>
             </div>
             <div className="stats">
@@ -171,6 +175,14 @@ export function SeatMonitor() {
             </p>
           </section>
         </>
+      ) : noStore ? (
+        <section className="card">
+          <h2>担当店舗が設定されていません</h2>
+          <p className="muted">管理者に、このアカウントの担当店舗を「アカウント」画面で設定してもらってください。設定されたら、再読み込みすると座席が表示されます。</p>
+          <button className="btn" onClick={() => void load()}>
+            再読み込み
+          </button>
+        </section>
       ) : !shownError ? (
         <p className="muted">読み込み中…</p>
       ) : null}

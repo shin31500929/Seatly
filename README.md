@@ -98,15 +98,15 @@ User 1---* Notification
 - `POST /api/sessions/:id/leave`
 - `POST /api/sessions/:id/return`
 - `POST /api/sessions/:id/end`
-- `POST /api/staff/sessions/:id/force-end`（STAFF のみ）
-- `GET /api/staff/dashboard`（STAFF のみ）
-- `GET /api/staff/stores/:storeId/seats`（席ごとの利用中セッション・利用者名・制限時間、STAFF のみ）
+- `POST /api/staff/sessions/:id/force-end`（STAFF のみ。担当店舗のセッションだけ）
+- `GET /api/staff/dashboard`（担当店舗の集計、STAFF のみ）
+- `GET /api/staff/seats`（担当店舗と、席ごとの利用中セッション・利用者名・制限時間、STAFF のみ。担当店舗が未設定なら 409 `No store assigned`）
 - `GET /api/admin/stores/:storeId/entry-settings`（受付時間・店舗Wi-Fi設定・この端末の接続元IP、ADMIN）
 - `PUT /api/admin/stores/:storeId/entry-settings`（受付時間・店舗Wi-Fiの変更、ADMIN）
 - 管理者コンソール（すべて ADMIN）
   - `POST /api/admin/stores` / `PATCH /api/admin/stores/:storeId` / `DELETE /api/admin/stores/:storeId`（席が残っている店舗は削除不可）
   - `POST /api/admin/stores/:storeId/seats` / `PATCH /api/admin/seats/:seatId` / `DELETE /api/admin/seats/:seatId`（削除は空席のときだけ。席を消しても利用履歴は残る）
-  - `GET /api/admin/users?q=&role=` / `POST /api/admin/users` / `PATCH /api/admin/users/:userId`（名前・権限・パスワード。自分の権限は変更不可）
+  - `GET /api/admin/users?q=&role=` / `POST /api/admin/users` / `PATCH /api/admin/users/:userId`（名前・権限・パスワード・店員の担当店舗 `storeId`。自分の権限は変更不可）
   - 座席を変更すると Socket.IO で `store:layout-changed` を送り、利用者・店員の座席マップが読み直される
 - `GET /api/stamps/me`
 - `GET /api/history/me`
@@ -150,7 +150,7 @@ User 1---* Notification
   - 未ログインで `/staff/...` や `/admin/...` を開くと、それぞれのログイン画面へ案内する
   - 店員・管理者は利用者画面（座席・スタンプ・履歴）を使わない。利用者は店員・管理画面を開けない
 - 利用者: ログイン/新規登録、ホーム、スタンプ、履歴
-- 店員: 座席モニター（リアルタイム座席マップ・残り時間・強制解放）のみ
+- 店員: 座席モニター（リアルタイム座席マップ・残り時間・強制解放）のみ。表示するのは担当店舗だけ（店舗の選択はない）。担当店舗は管理者が「アカウント」で店員ごとに設定する
 - 店員画面と管理者画面は完全に分かれている。管理者アカウントは店員画面・店員用APIを使えず、店員アカウントは管理画面・管理用APIを使えない
 - 管理者: 管理者コンソール（店舗・座席の配置編集、席QR印刷、入店設定、Wi-Fi、アカウント管理）
 

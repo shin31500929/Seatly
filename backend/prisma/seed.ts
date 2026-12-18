@@ -56,6 +56,8 @@ async function main() {
     },
     include: { seats: true },
   });
+  // デモ店員の担当店舗（店員画面はこの店舗だけを表示する）
+  await prisma.user.updateMany({ where: { email: 'staff@tullys.local', storeId: null }, data: { storeId: store.id } });
 
   for (const seed of stampSeeds) {
     await prisma.stampDesign.upsert({

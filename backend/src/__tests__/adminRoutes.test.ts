@@ -30,15 +30,15 @@ async function setup() {
     data: { name: 'テスト店', layoutJson: '{}', wifiNetworks: { create: { name: 'テストWi-Fi', addresses: '127.0.0.1,::1' } } },
   });
   const seat = await prisma.seat.create({ data: { storeId: store.id, code: 'A1', type: SeatType.COUNTER, x: 0, y: 0 } });
-  const mk = async (email: string, role: Role) => {
-    const user = await prisma.user.create({ data: { email, passwordHash: 'x', name: email.split('@')[0], role } });
+  const mk = async (email: string, role: Role, storeId?: string) => {
+    const user = await prisma.user.create({ data: { email, passwordHash: 'x', name: email.split('@')[0], role, storeId } });
     return { user, token: signJwt({ id: user.id, role, email, name: user.name }) };
   };
   return {
     store,
     seat,
     customer: await mk('c@test.local', Role.USER),
-    staff: await mk('s@test.local', Role.STAFF),
+    staff: await mk('s@test.local', Role.STAFF, store.id),
     admin: await mk('a@test.local', Role.ADMIN),
   };
 }
@@ -218,11 +218,27 @@ describe('admin: accounts', () => {
       .expect(409);
   });
 
+  it('assigns a store to staff accounts only', async () => {
+    const created = await request(app)
+      .post('/api/admin/users')
+      .set(as(ctx.admin.token))
+      .send({ name: '新人', email: 'new@test.local', password: 'staff-pass', role: 'STAFF', storeId: ctx.store.id })
+      .expect(201);
+    expect(created.body.store).toEqual({ id: ctx.store.id, name: 'テスト店' });
+    const url = `/api/admin/users/${created.body.id}`;
+    expect((await request(app).patch(url).set(as(ctx.admin.token)).send({ storeId: null }).expect(200)).body.store).toBeNull();
+    await request(app).patch(url).set(as(ctx.admin.token)).send({ storeId: 'nope' }).expect(400);
+    await request(app).patch(`/api/admin/users/${ctx.admin.user.id}`).set(as(ctx.admin.token)).send({ storeId: ctx.store.id }).expect(400);
+    // 店員でなくなったら担当店舗も外れる
+    await request(app).patch(`/api/admin/users/${ctx.staff.user.id}`).set(as(ctx.admin.token)).send({ role: 'ADMIN' }).expect(200);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: ctx.staff.user.id } })).storeId).toBeNull();
+  });
+
   it('takes away staff access at once when the role is removed', async () => {
-    await request(app).get(`/api/staff/stores/${ctx.store.id}/seats`).set(as(ctx.staff.token)).expect(200);
+    await request(app).get('/api/staff/seats').set(as(ctx.staff.token)).expect(200);
     await request(app).patch(`/api/admin/users/${ctx.staff.user.id}`).set(as(ctx.admin.token)).send({ role: 'USER' }).expect(200);
     // 同じトークンのままでも、DB の権限で判定されるので店員 API は使えなくなる
-    await request(app).get(`/api/staff/stores/${ctx.store.id}/seats`).set(as(ctx.staff.token)).expect(403);
+    await request(app).get('/api/staff/seats').set(as(ctx.staff.token)).expect(403);
   });
 
   it('resets a password and refuses to demote yourself', async () => {

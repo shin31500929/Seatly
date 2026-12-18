@@ -132,6 +132,8 @@ export type AdminUser = {
   name: string;
   role: Role;
   createdAt: string;
+  /** 店員の担当店舗 */
+  store: { id: string; name: string } | null;
 };
 
 export type StaffSeatSession = {
@@ -149,6 +151,8 @@ export type StaffSeatSession = {
 export type StaffSeat = Seat & { session: StaffSeatSession | null };
 
 export type StaffSeats = {
+  /** この店員の担当店舗 */
+  store: Pick<Store, 'id' | 'name' | 'layoutJson'>;
   seats: StaffSeat[];
   limits: SessionLimits;
 };
