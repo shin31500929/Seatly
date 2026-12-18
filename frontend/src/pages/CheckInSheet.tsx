@@ -109,11 +109,9 @@ export function CheckInSheet({ seat, seats, layout, entryToken, storeId, usageMi
             </p>
           ) : (
             <p className="banner warn" role="status">
-              <strong>席が足りません。</strong>
-              {extraSeats.length ? '選んだ席' : `${seat.code}`}だけでは{capacity}名分です。{peopleCount}名で使うには、下の地図で<strong>あと{needLabel}の席を追加</strong>してください。
+              席数が不足しています。人数分の席を確保してください。
             </p>
           )}
-          <p className="muted small">カウンターは1名、テーブル・テラスは2名の席です。確保できるのは人数以上の最初の偶数人数分までです。</p>
           {peopleCount > seatCapacity(seat.type) || extraSeats.length ? (
             <SeatMap
               seats={seats}
