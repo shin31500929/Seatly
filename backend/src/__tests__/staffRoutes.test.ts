@@ -118,3 +118,16 @@ describe('staff routes', () => {
     expect(history.forced).toBe(true);
   });
 });
+
+describe('staff and admin screens off the store Wi-Fi', () => {
+  it('work from any network (only customers need the store Wi-Fi)', async () => {
+    await prisma.wifiNetwork.updateMany({ data: { addresses: '203.0.113.0/24' } });
+    const staff = { Authorization: `Bearer ${ctx.staffToken}` };
+    const admin = { Authorization: `Bearer ${ctx.adminToken}` };
+    await request(app).get(`/api/staff/stores/${ctx.store.id}/seats`).set(staff).expect(200);
+    await request(app).get(`/api/staff/stores/${ctx.store.id}/entry-qr`).set(staff).expect(200);
+    await request(app).get(`/api/admin/stores/${ctx.store.id}/seat-qr`).set(admin).expect(200);
+    await request(app).patch(`/api/admin/seats/${ctx.a2.id}`).set(admin).send({ x: 120 }).expect(200);
+    await request(app).post(`/api/staff/sessions/${ctx.sessionId}/force-end`).set(staff).expect(200);
+  });
+});
