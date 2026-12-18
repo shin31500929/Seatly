@@ -68,7 +68,9 @@ describe('seat monitor (staff screen and admin screen)', () => {
       expect(res.body.seats.map((s: { code: string }) => s.code)).toEqual(['A1', 'A2']);
       const [a1, a2] = res.body.seats;
       expect(a1.state).toBe(SeatState.IN_USE);
-      expect(a1.session).toMatchObject({ id: ctx.sessionId, state: SessionState.ACTIVE, peopleCount: 1, userName: '山田', seatCodes: ['A1'] });
+      expect(a1.session).toMatchObject({ id: ctx.sessionId, state: SessionState.ACTIVE, peopleCount: 1, seatCodes: ['A1'] });
+      // 座席モニターには利用者名を出さない
+      expect(a1.session.userName).toBeUndefined();
       expect(a1.session.user).toBeUndefined();
       expect(a2.session).toBeNull();
     }

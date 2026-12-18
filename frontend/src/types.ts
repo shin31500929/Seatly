@@ -134,7 +134,6 @@ export type StaffSeatSession = {
   startedAt: string;
   awayStartedAt: string | null;
   extendedMinutes: number;
-  userName: string;
   /** グループで確保している席すべての番号 */
   seatCodes: string[];
 };

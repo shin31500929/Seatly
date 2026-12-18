@@ -471,7 +471,7 @@ app.post('/api/staff/sessions/:sessionId/force-end', ...seatMonitorAccess, async
   res.json(result.session);
 });
 
-// 座席モニター（ログイン中の店舗のみ）：各席の利用中セッション（強制解放に必要なID・経過時間・利用者名）を含める
+// 座席モニター（ログイン中の店舗のみ）：各席の利用中セッション（強制解放に必要なID・経過時間・人数）を含める。利用者名は出さない
 app.get('/api/staff/seats', ...seatMonitorAccess, async (req, res) => {
   const store = await myStore(req);
   const storeId = store.id;
@@ -483,10 +483,10 @@ app.get('/api/staff/seats', ...seatMonitorAccess, async (req, res) => {
         where: { state: { in: [SessionState.ACTIVE, SessionState.AWAY] } },
         orderBy: { startedAt: 'desc' },
         take: 1,
-        include: { user: { select: { name: true } }, heldSeats: { select: { code: true } } },
+        include: { heldSeats: { select: { code: true } } },
       },
       // グループで一緒に確保された席（代表の席ではない席）にも同じセッションを出す
-      heldBy: { include: { user: { select: { name: true } }, heldSeats: { select: { code: true } } } },
+      heldBy: { include: { heldSeats: { select: { code: true } } } },
     },
   });
   res.json({
@@ -501,7 +501,6 @@ app.get('/api/staff/seats', ...seatMonitorAccess, async (req, res) => {
             startedAt: open.startedAt,
             awayStartedAt: open.awayStartedAt,
             extendedMinutes: open.extendedMinutes,
-            userName: open.user.name,
             seatCodes: open.heldSeats.map((s) => s.code).sort(),
           }
         : null;

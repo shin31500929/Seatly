@@ -102,7 +102,7 @@ User(STORE) 0..1---1 Store 1---* WifiNetwork
 - `POST /api/sessions/:id/return`
 - `POST /api/sessions/:id/end`
 - 座席モニター（店員画面・管理画面のどちらのトークンでも使える。ログイン中の店舗だけ）
-  - `GET /api/staff/seats`（店舗と、席ごとの利用中セッション・利用者名・制限時間）
+  - `GET /api/staff/seats`（店舗と、席ごとの利用中セッション・人数・制限時間。利用者名は出さない）
   - `POST /api/staff/sessions/:id/force-end`（ほかの店舗のセッションは 404）
   - `GET /api/staff/dashboard`
 - 管理画面（管理画面でログインしたトークンだけ。ログイン中の店舗だけ）

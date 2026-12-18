@@ -142,11 +142,8 @@ export function SeatMonitor() {
                       <button className="staff-row" onClick={() => setSelectedId(seat.id)}>
                         <span className={`seat-chip seat-${seat.state.toLowerCase()}`}>{groupCodes(seat)}</span>
                         <span className="grow">
-                          <strong>{s.userName}</strong>
-                          <span className="muted small">
-                            {' '}
-                            {s.peopleCount}名・{formatTime(s.startedAt)}から
-                          </span>
+                          <strong>{s.peopleCount}名</strong>
+                          <span className="muted small"> ・{formatTime(s.startedAt)}から</span>
                           <br />
                           <span className={`tag ${s.state === 'AWAY' ? 'tag-away' : 'tag-active'}`}>
                             {s.state === 'AWAY' ? '離席中' : '利用中'}
@@ -236,8 +233,6 @@ function ReleaseSheet({ seat, limits, now, onClose, onReleased, onStale }: Sheet
           </span>
         </div>
         <dl className="facts">
-          <dt>利用者</dt>
-          <dd>{session.userName}</dd>
           <dt>人数</dt>
           <dd>{session.peopleCount}名</dd>
           <dt>利用開始</dt>
