@@ -4,9 +4,11 @@ export type EntryInfo = {
   token?: string;
   entryOpenTime: string | null;
   entryCloseTime: string | null;
-  entryNetworks: string[];
+  /** この店舗で使う店舗Wi-Fi */
+  wifiNetworks: { id: string; name: string }[];
   clientIp: string | null;
-  clientOnStoreNetwork: boolean;
+  /** この端末が今接続している店舗Wi-Fi（選択中のもののうち） */
+  clientWifiName: string | null;
 };
 
 export function formatEntryHours(info: Pick<EntryInfo, 'entryOpenTime' | 'entryCloseTime'>): string {

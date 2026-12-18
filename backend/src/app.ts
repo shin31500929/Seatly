@@ -10,10 +10,10 @@ import { prisma } from './lib/prisma.js';
 import { requireAuth, requireRole, signJwt } from './auth.js';
 import {
   checkEntry,
+  storeEntrySettings,
   storeIdFromQrToken,
   createStoreQrToken,
   isOnStoreNetwork,
-  isValidNetwork,
   isValidTime,
   normalizeIp,
   splitNetworks,
@@ -197,12 +197,17 @@ app.get('/api/sessions/current', requireAuth, async (req, res) => {
 app.post('/api/entry/verify', requireAuth, async (req, res) => {
   const parsed = z.object({ entryToken: z.string().min(1).max(200) }).safeParse(req.body);
   const storeId = parsed.success ? storeIdFromQrToken(parsed.data.entryToken) : null;
-  const store = storeId ? await prisma.store.findUnique({ where: { id: storeId } }) : null;
+  const store = storeId ? await prisma.store.findUnique({ where: { id: storeId }, include: { wifiNetworks: true } }) : null;
   if (!parsed.success || !store) {
     res.json({ result: 'invalid' });
     return;
   }
-  const result = await checkEntry({ method: EntryMethod.QR, token: parsed.data.entryToken, store, clientIp: req.ip });
+  const result = await checkEntry({
+    method: EntryMethod.QR,
+    token: parsed.data.entryToken,
+    store: storeEntrySettings(store),
+    clientIp: req.ip,
+  });
   res.json({
     result,
     ...(result === 'invalid'
@@ -224,11 +229,11 @@ app.post('/api/sessions/start', requireAuth, async (req, res) => {
     return;
   }
 
-  const store = await prisma.store.findUniqueOrThrow({ where: { id: seat.storeId } });
+  const store = await prisma.store.findUniqueOrThrow({ where: { id: seat.storeId }, include: { wifiNetworks: true } });
   const entry = await checkEntry({
     method: parsed.data.entryMethod,
     token: parsed.data.entryToken,
-    store,
+    store: storeEntrySettings(store),
     clientIp: req.ip,
   });
   if (entry !== 'ok') {
@@ -416,7 +421,7 @@ app.get('/api/staff/dashboard', requireAuth, requireRole(Role.STAFF, Role.ADMIN)
 
 app.get('/api/staff/stores/:storeId/entry-qr', requireAuth, requireRole(Role.STAFF, Role.ADMIN), async (req, res) => {
   const storeId = String(req.params.storeId);
-  const store = await prisma.store.findUnique({ where: { id: storeId } });
+  const store = await prisma.store.findUnique({ where: { id: storeId }, include: { wifiNetworks: true } });
   if (!store) {
     res.status(404).json({ message: 'Store not found' });
     return;
@@ -425,17 +430,21 @@ app.get('/api/staff/stores/:storeId/entry-qr', requireAuth, requireRole(Role.STA
 });
 
 function entrySettingsPayload(
-  store: { entryOpenTime: string | null; entryCloseTime: string | null; entryNetworks: string },
+  store: {
+    entryOpenTime: string | null;
+    entryCloseTime: string | null;
+    wifiNetworks: { id: string; name: string; addresses: string }[];
+  },
   clientIp: string | undefined,
 ) {
-  const networks = splitNetworks(store.entryNetworks);
+  const wifi = [...store.wifiNetworks].sort((a, b) => a.name.localeCompare(b.name, 'ja'));
   return {
     entryOpenTime: store.entryOpenTime,
     entryCloseTime: store.entryCloseTime,
-    entryNetworks: networks,
-    // 設定作業用: この端末の接続元IPと、それが店舗Wi-Fiとして登録済みか
+    wifiNetworks: wifi.map((w) => ({ id: w.id, name: w.name })),
+    // 設定作業用: この端末の接続元IPと、選択中の店舗Wi-Fiのどれから接続しているか
     clientIp: clientIp ? normalizeIp(clientIp) : null,
-    clientOnStoreNetwork: isOnStoreNetwork(clientIp, networks),
+    clientWifiName: wifi.find((w) => isOnStoreNetwork(clientIp, splitNetworks(w.addresses)))?.name ?? null,
   };
 }
 
@@ -443,7 +452,7 @@ const entrySettingsSchema = z
   .object({
     entryOpenTime: z.string().refine(isValidTime, 'HH:MM').nullable(),
     entryCloseTime: z.string().refine(isValidTime, 'HH:MM').nullable(),
-    entryNetworks: z.array(z.string().trim().refine(isValidNetwork, 'IPアドレスまたはCIDR')).max(50),
+    wifiIds: z.array(z.string().min(1)).max(50),
   })
   .refine((v) => (v.entryOpenTime === null) === (v.entryCloseTime === null), {
     message: '開始・終了は両方指定するか、両方空にしてください',
@@ -461,13 +470,20 @@ app.put('/api/admin/stores/:storeId/entry-settings', requireAuth, requireRole(Ro
     res.status(404).json({ message: 'Store not found' });
     return;
   }
+  const wifiIds = [...new Set(parsed.data.wifiIds)];
+  const found = await prisma.wifiNetwork.count({ where: { id: { in: wifiIds } } });
+  if (found !== wifiIds.length) {
+    res.status(400).json({ message: 'Unknown Wi-Fi' });
+    return;
+  }
   const store = await prisma.store.update({
     where: { id: storeId },
     data: {
       entryOpenTime: parsed.data.entryOpenTime,
       entryCloseTime: parsed.data.entryCloseTime,
-      entryNetworks: [...new Set(parsed.data.entryNetworks.filter(Boolean))].join(','),
+      wifiNetworks: { set: wifiIds.map((id) => ({ id })) },
     },
+    include: { wifiNetworks: true },
   });
   res.json({ storeId: store.id, ...entrySettingsPayload(store, req.ip) });
 });

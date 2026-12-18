@@ -20,6 +20,7 @@ async function resetDb() {
   await prisma.session.deleteMany();
   await prisma.seat.deleteMany();
   await prisma.store.deleteMany();
+  await prisma.wifiNetwork.deleteMany();
   await prisma.user.deleteMany();
   await prisma.stampDesign.deleteMany();
 }

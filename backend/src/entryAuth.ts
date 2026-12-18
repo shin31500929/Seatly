@@ -146,6 +146,21 @@ export function isOnStoreNetwork(clientIp: string | undefined, networks: string[
   return list.check(ip, family === 4 ? 'ipv4' : 'ipv6');
 }
 
+/** 店舗に紐づく店舗Wi-Fiの接続元アドレスをまとめる。 */
+export function storeEntrySettings(store: {
+  id: string;
+  entryOpenTime: string | null;
+  entryCloseTime: string | null;
+  wifiNetworks: { addresses: string }[];
+}): StoreEntrySettings {
+  return {
+    id: store.id,
+    entryOpenTime: store.entryOpenTime,
+    entryCloseTime: store.entryCloseTime,
+    entryNetworks: store.wifiNetworks.map((w) => w.addresses).join(','),
+  };
+}
+
 export interface StoreEntrySettings {
   id: string;
   entryOpenTime: string | null;

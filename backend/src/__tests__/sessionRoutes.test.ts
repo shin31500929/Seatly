@@ -16,10 +16,13 @@ async function setup() {
   await prisma.session.deleteMany();
   await prisma.seat.deleteMany();
   await prisma.store.deleteMany();
+  await prisma.wifiNetwork.deleteMany();
   await prisma.user.deleteMany();
   await prisma.stampDesign.deleteMany();
 
-  const store = await prisma.store.create({ data: { name: 'テスト店', layoutJson: '{}', entryNetworks: '127.0.0.1,::1' } });
+  const store = await prisma.store.create({
+    data: { name: 'テスト店', layoutJson: '{}', wifiNetworks: { create: { name: 'テストWi-Fi', addresses: '127.0.0.1,::1' } } },
+  });
   const seat = await prisma.seat.create({ data: { storeId: store.id, code: 'A1', type: SeatType.COUNTER, x: 0, y: 0 } });
   const users = await Promise.all(
     ['r1', 'r2'].map((n) => prisma.user.create({ data: { email: `${n}@test.local`, passwordHash: 'x', name: n } })),
@@ -44,7 +47,7 @@ describe('entry verify (QR scan)', () => {
   });
 
   it('says when the phone is not on the store Wi-Fi', async () => {
-    await prisma.store.update({ where: { id: ctx.store.id }, data: { entryNetworks: '203.0.113.0/24' } });
+    await prisma.wifiNetwork.updateMany({ data: { addresses: '203.0.113.0/24' } });
     expect((await verify(ctx.body.entryToken)).body.result).toBe('not_on_store_wifi');
   });
 
@@ -65,14 +68,14 @@ describe('session routes', () => {
     request(app).post('/api/sessions/start').set('Authorization', `Bearer ${ctx.tokens[0]}`).send({ ...ctx.body, ...body });
 
   it('rejects check-in when the client is not on the store Wi-Fi', async () => {
-    await prisma.store.update({ where: { id: ctx.store.id }, data: { entryNetworks: '203.0.113.0/24' } });
+    await prisma.wifiNetwork.updateMany({ data: { addresses: '203.0.113.0/24' } });
     const res = await start({});
     expect(res.status).toBe(403);
     expect(res.body.message).toBe('Not on store Wi-Fi');
   });
 
   it('rejects check-in while the store has no Wi-Fi registered', async () => {
-    await prisma.store.update({ where: { id: ctx.store.id }, data: { entryNetworks: '' } });
+    await prisma.store.update({ where: { id: ctx.store.id }, data: { wifiNetworks: { set: [] } } });
     const res = await start({});
     expect(res.status).toBe(403);
     expect(res.body.message).toBe('Store Wi-Fi not configured');

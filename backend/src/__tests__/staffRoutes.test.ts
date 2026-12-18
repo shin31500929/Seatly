@@ -16,10 +16,13 @@ async function setup() {
   await prisma.session.deleteMany();
   await prisma.seat.deleteMany();
   await prisma.store.deleteMany();
+  await prisma.wifiNetwork.deleteMany();
   await prisma.user.deleteMany();
   await prisma.stampDesign.deleteMany();
 
-  const store = await prisma.store.create({ data: { name: 'テスト店', layoutJson: '{}', entryNetworks: '127.0.0.1,::1' } });
+  const store = await prisma.store.create({
+    data: { name: 'テスト店', layoutJson: '{}', wifiNetworks: { create: { name: 'テストWi-Fi', addresses: '127.0.0.1,::1' } } },
+  });
   const other = await prisma.store.create({ data: { name: '別店', layoutJson: '{}' } });
   const [a1, a2] = await Promise.all(
     ['A1', 'A2'].map((code, i) => prisma.seat.create({ data: { storeId: store.id, code, type: SeatType.COUNTER, x: i * 50, y: 0 } })),
@@ -51,29 +54,31 @@ describe('staff routes', () => {
   it('shows staff the entry QR with the store entry settings and their own connection', async () => {
     const res = await request(app).get(`/api/staff/stores/${ctx.store.id}/entry-qr`).set('Authorization', `Bearer ${ctx.staffToken}`).expect(200);
     expect(res.body.token).toBe(createStoreQrToken(ctx.store.id));
-    expect(res.body.entryNetworks).toEqual(['127.0.0.1', '::1']);
+    expect(res.body.wifiNetworks).toEqual([{ id: expect.any(String), name: 'テストWi-Fi' }]);
     expect(res.body.entryOpenTime).toBeNull();
-    expect(res.body.clientOnStoreNetwork).toBe(true);
+    expect(res.body.clientWifiName).toBe('テストWi-Fi');
   });
 
-  it('lets only admins change entry settings', async () => {
+  it('lets only admins pick the store Wi-Fi and entry hours', async () => {
+    const other = await prisma.wifiNetwork.create({ data: { name: 'Seatly_Guest', addresses: '203.0.113.5,2001:db8:1::/48' } });
     const url = `/api/admin/stores/${ctx.store.id}/entry-settings`;
-    const body = { entryOpenTime: '07:00', entryCloseTime: '22:30', entryNetworks: ['203.0.113.5', '2001:db8:1::/48'] };
+    const body = { entryOpenTime: '07:00', entryCloseTime: '22:30', wifiIds: [other.id] };
     await request(app).put(url).set('Authorization', `Bearer ${ctx.staffToken}`).send(body).expect(403);
     const res = await request(app).put(url).set('Authorization', `Bearer ${ctx.adminToken}`).send(body).expect(200);
-    expect(res.body.entryNetworks).toEqual(['203.0.113.5', '2001:db8:1::/48']);
-    expect(res.body.clientOnStoreNetwork).toBe(false);
-    const saved = await prisma.store.findUniqueOrThrow({ where: { id: ctx.store.id } });
-    expect(saved).toMatchObject({ entryOpenTime: '07:00', entryCloseTime: '22:30', entryNetworks: '203.0.113.5,2001:db8:1::/48' });
+    expect(res.body.wifiNetworks).toEqual([{ id: other.id, name: 'Seatly_Guest' }]);
+    expect(res.body.clientWifiName).toBeNull();
+    const saved = await prisma.store.findUniqueOrThrow({ where: { id: ctx.store.id }, include: { wifiNetworks: true } });
+    expect(saved).toMatchObject({ entryOpenTime: '07:00', entryCloseTime: '22:30' });
+    expect(saved.wifiNetworks.map((w) => w.name)).toEqual(['Seatly_Guest']);
   });
 
   it('rejects malformed entry settings', async () => {
     const url = `/api/admin/stores/${ctx.store.id}/entry-settings`;
     const send = (body: object) => request(app).put(url).set('Authorization', `Bearer ${ctx.adminToken}`).send(body);
-    await send({ entryOpenTime: '7:00', entryCloseTime: '22:00', entryNetworks: [] }).expect(400);
-    await send({ entryOpenTime: '07:00', entryCloseTime: null, entryNetworks: [] }).expect(400);
-    await send({ entryOpenTime: null, entryCloseTime: null, entryNetworks: ['not-an-ip'] }).expect(400);
-    await send({ entryOpenTime: null, entryCloseTime: null, entryNetworks: ['10.0.0.0/33'] }).expect(400);
+    await send({ entryOpenTime: '7:00', entryCloseTime: '22:00', wifiIds: [] }).expect(400);
+    await send({ entryOpenTime: '07:00', entryCloseTime: null, wifiIds: [] }).expect(400);
+    const unknown = await send({ entryOpenTime: null, entryCloseTime: null, wifiIds: ['no-such-wifi'] }).expect(400);
+    expect(unknown.body.message).toBe('Unknown Wi-Fi');
   });
 
   it('refuses the staff seat list to customers', async () => {

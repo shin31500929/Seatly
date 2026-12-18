@@ -69,11 +69,22 @@ model Store {
   /// 入店QRの受付開始・終了時刻（"HH:MM"、店舗のタイムゾーン）。両方 null なら終日受付
   entryOpenTime  String?
   entryCloseTime String?
-  /// 店舗Wi-Fiの接続元IP/CIDR（カンマ区切り）。空ならチェックイン不可
-  entryNetworks  String   @default("")
+  /// この店舗で使う店舗Wi-Fi（管理者が登録済みのWi-Fiから選ぶ）。未選択ならチェックイン不可
+  wifiNetworks   WifiNetwork[]
   seats      Seat[]
   sessions   Session[]
   createdAt  DateTime @default(now())
+}
+
+/// 管理者が登録する店舗Wi-Fi。ブラウザからSSIDは読めないため、その回線の接続元IP/CIDRで判定する
+model WifiNetwork {
+  id        String   @id @default(cuid())
+  /// 表示名（SSIDなど）
+  name      String   @unique
+  /// 接続元IPアドレス/CIDR（カンマ区切り）
+  addresses String
+  stores    Store[]
+  createdAt DateTime @default(now())
 }
 
 model Seat {

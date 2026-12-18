@@ -1,20 +1,23 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import { api } from '../../api';
 import { useAuth } from '../../authContext';
+import type { WifiList } from '../admin/wifi';
 import { StorePicker } from './StorePicker';
 import { useStaffStore } from './staffStore';
 import { formatEntryHours, type EntryInfo } from './entryInfo';
 
-/** 店舗ごとの入店条件（QRの受付時間・店舗Wi-Fi）。編集は管理者のみ。 */
+/** 店舗ごとの入店条件（QRの受付時間・この店舗で使う店舗Wi-Fi）。編集は管理者のみ。 */
 export function EntrySettings() {
   const { user } = useAuth();
   const canEdit = user?.role === 'ADMIN';
   const { stores, storeId, setStoreId, error: storeError } = useStaffStore();
   const [info, setInfo] = useState<EntryInfo | null>(null);
+  const [wifiList, setWifiList] = useState<WifiList | null>(null);
   const [allDay, setAllDay] = useState(true);
   const [open, setOpen] = useState('07:00');
   const [close, setClose] = useState('22:00');
-  const [networks, setNetworks] = useState('');
+  const [wifiIds, setWifiIds] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -24,7 +27,7 @@ export function EntrySettings() {
     setAllDay(!next.entryOpenTime);
     setOpen(next.entryOpenTime ?? '07:00');
     setClose(next.entryCloseTime ?? '22:00');
-    setNetworks(next.entryNetworks.join('\n'));
+    setWifiIds(next.wifiNetworks.map((w) => w.id));
   }
 
   useEffect(() => {
@@ -40,6 +43,13 @@ export function EntrySettings() {
     };
   }, [storeId]);
 
+  useEffect(() => {
+    if (!canEdit) return;
+    api<WifiList>('/api/admin/wifi')
+      .then(setWifiList)
+      .catch((err: Error) => setError(err.message));
+  }, [canEdit]);
+
   async function save(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -48,11 +58,7 @@ export function EntrySettings() {
     try {
       const next = await api<EntryInfo>(`/api/admin/stores/${storeId}/entry-settings`, {
         method: 'PUT',
-        body: {
-          entryOpenTime: allDay ? null : open,
-          entryCloseTime: allDay ? null : close,
-          entryNetworks: networks.split(/[\s,]+/).filter(Boolean),
-        },
+        body: { entryOpenTime: allDay ? null : open, entryCloseTime: allDay ? null : close, wifiIds },
       });
       load(next);
       setSaved(true);
@@ -63,10 +69,8 @@ export function EntrySettings() {
     }
   }
 
-  function addMyIp() {
-    if (!info?.clientIp) return;
-    const list = networks.split(/[\s,]+/).filter(Boolean);
-    if (!list.includes(info.clientIp)) setNetworks([...list, info.clientIp].join('\n'));
+  function toggleWifi(id: string, on: boolean) {
+    setWifiIds((prev) => (on ? [...prev, id] : prev.filter((x) => x !== id)));
   }
 
   const shownError = storeError || error;
@@ -120,38 +124,51 @@ export function EntrySettings() {
             </section>
 
             <section>
-              <h3>店舗Wi-Fi</h3>
-              <p className="muted small">
-                お客さまが店舗Wi-Fiに接続しているときだけ、席の利用を開始できます。店舗回線のグローバルIPアドレス（固定IP）を登録してください。
-                IPv6も使っている回線では、IPv6のプレフィックス（例: 2001:db8:1::/48）も登録が必要です。
-              </p>
+              <h3>この店舗で使うWi-Fi</h3>
+              <p className="muted small">お客さまは、ここで選んだWi-Fiに接続しているときだけ席を確保できます。複数選べます。</p>
               {canEdit ? (
-                <label>
-                  IPアドレス / CIDR（1行に1つ）
-                  <textarea rows={4} value={networks} onChange={(e) => setNetworks(e.target.value)} placeholder="203.0.113.5" />
-                </label>
-              ) : current.entryNetworks.length ? (
+                !wifiList ? (
+                  <p className="muted">読み込み中…</p>
+                ) : wifiList.networks.length === 0 ? (
+                  <p className="muted small">
+                    Wi-Fiがまだ登録されていません。先に<Link to="/admin/wifi">管理画面の「Wi-Fi」</Link>で登録してください。
+                  </p>
+                ) : (
+                  <>
+                    <ul className="wifi-choices">
+                      {wifiList.networks.map((w) => (
+                        <li key={w.id}>
+                          <label className="check">
+                            <input type="checkbox" checked={wifiIds.includes(w.id)} onChange={(e) => toggleWifi(w.id, e.target.checked)} />
+                            <span>
+                              📶 {w.name}
+                              {w.includesClient ? <span className="tag ok">この端末が接続中</span> : null}
+                              <span className="muted small wifi-addresses">{w.addresses.join(', ')}</span>
+                            </span>
+                          </label>
+                        </li>
+                      ))}
+                    </ul>
+                    <Link className="small" to="/admin/wifi">
+                      Wi-Fiを登録・編集する
+                    </Link>
+                  </>
+                )
+              ) : current.wifiNetworks.length ? (
                 <ul className="setting-value">
-                  {current.entryNetworks.map((n) => (
-                    <li key={n}>
-                      <code>{n}</code>
-                    </li>
+                  {current.wifiNetworks.map((w) => (
+                    <li key={w.id}>📶 {w.name}</li>
                   ))}
                 </ul>
               ) : null}
-              {!current.entryNetworks.length ? (
-                <p className="error">未登録です。登録するまで、この店舗では誰も席の利用を開始できません。</p>
+              {(canEdit ? wifiIds.length === 0 : current.wifiNetworks.length === 0) ? (
+                <p className="error">Wi-Fiが選ばれていません。選ぶまで、この店舗では誰も席を確保できません。</p>
               ) : null}
-              <div className={current.clientOnStoreNetwork ? 'ok-line' : 'muted small'}>
-                {current.clientOnStoreNetwork
-                  ? `✓ この端末（${current.clientIp}）は店舗Wi-Fiとして登録済みの回線から接続しています`
-                  : `この端末の接続元: ${current.clientIp ?? '不明'}（店舗Wi-Fiとしては未登録）`}
+              <div className={current.clientWifiName ? 'ok-line' : 'muted small'}>
+                {current.clientWifiName
+                  ? `✓ この端末は「${current.clientWifiName}」から接続しています`
+                  : `この端末の接続元: ${current.clientIp ?? '不明'}（この店舗のWi-Fiではありません）`}
               </div>
-              {canEdit && current.clientIp && !current.clientOnStoreNetwork ? (
-                <button type="button" className="link" onClick={addMyIp}>
-                  この端末の接続元IPを追加（店舗Wi-Fiに接続した状態で押してください）
-                </button>
-              ) : null}
             </section>
 
             {canEdit ? (

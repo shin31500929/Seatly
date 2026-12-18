@@ -122,11 +122,12 @@ QRを読み取ってログインすると、アプリが `POST /api/entry/verify
 利用開始（`POST /api/sessions/start`）は次をすべて満たすときだけ成功する。失敗時は 403 と理由を返す。
 1. 正しい店内QRトークン（`Entry authentication failed`）。`entryMethod` は `QR` のみ受け付け、`WIFI`/`GPS` は拒否。
 2. 店舗の受付時間内（`Outside entry hours`）。`Store.entryOpenTime`/`entryCloseTime`（`HH:MM`、`STORE_TIMEZONE` 既定 `Asia/Tokyo`）。未設定なら終日。終了が開始より前なら日付をまたぐ営業として扱う。
-3. 店舗Wi-Fiからの接続（`Not on store Wi-Fi`）。接続元IPが `Store.entryNetworks`（IP/CIDR、カンマ区切り）に含まれるか。未登録の店舗は全員拒否（`Store Wi-Fi not configured`）。
+3. 店舗Wi-Fiからの接続（`Not on store Wi-Fi`）。管理者が登録した店舗Wi-Fi（`WifiNetwork`: 名前 + 接続元IP/CIDR）のうち、その店舗に選ばれたもの（`Store.wifiNetworks`）のどれかに接続元IPが含まれるか。Wi-Fiが選ばれていない店舗は全員拒否（`Store Wi-Fi not configured`）。
    - ブラウザからはWi-Fi名（SSID）を取得できないため、店舗回線のグローバルIP（固定IP）で判定する。IPv6を使う回線はIPv6プレフィックスも登録する。
    - リバースプロキシ/ロードバランサの背後で動かす場合は `TRUST_PROXY`（例 `1`）を設定する。設定しないと全員がプロキシのIPに見える。
-- 店員画面「入店設定」で確認・変更（変更は ADMIN のみ）。店舗Wi-Fiにつないだ端末から「この端末の接続元IPを追加」で登録できる。
-- seed は開発用に localhost/LAN（127.0.0.1, ::1, 10/8, 172.16/12, 192.168/16）を店舗Wi-Fiとして登録する。
+- 管理画面「Wi-Fi」でWi-Fiを登録・編集（そのWi-Fiにつないだ端末から「この端末の接続元IPを追加」で登録できる）。店員画面「入店設定」で店舗ごとに使うWi-Fiを選ぶ（変更は ADMIN のみ）。
+- seed は開発用Wi-Fi「開発用（localhost/LAN）」（127.0.0.1, ::1, 10/8, 172.16/12, 192.168/16）を登録し、デモ店舗に選択する。
+- API: `GET/POST /api/admin/wifi`、`PATCH/DELETE /api/admin/wifi/:id`、`PUT /api/admin/stores/:id/entry-settings`（`{ entryOpenTime, entryCloseTime, wifiIds }`）。
 
 ## 10. 権限設計
 - USER: 自席利用操作、履歴/スタンプ閲覧
