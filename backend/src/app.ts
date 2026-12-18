@@ -10,6 +10,7 @@ import { prisma } from './lib/prisma.js';
 import { requireAuth, requireRole, signJwt } from './auth.js';
 import {
   checkEntry,
+  storeIdFromQrToken,
   createStoreQrToken,
   isOnStoreNetwork,
   isValidNetwork,
@@ -186,6 +187,27 @@ app.get('/api/sessions/current', requireAuth, async (req, res) => {
   res.json({
     session,
     limits: { usageMinutes: config.usageLimitMinutes, awayMinutes: config.awayLimitMinutes },
+  });
+});
+
+/**
+ * QR読み取り直後の確認。店内QRが正しく、受付時間内で、この端末が店舗Wi-Fiから接続しているかを返す。
+ * 結果がOKのときだけ画面で席を選べるようにする（利用開始時にもサーバーで同じ確認をやり直す）。
+ */
+app.post('/api/entry/verify', requireAuth, async (req, res) => {
+  const parsed = z.object({ entryToken: z.string().min(1).max(200) }).safeParse(req.body);
+  const storeId = parsed.success ? storeIdFromQrToken(parsed.data.entryToken) : null;
+  const store = storeId ? await prisma.store.findUnique({ where: { id: storeId } }) : null;
+  if (!parsed.success || !store) {
+    res.json({ result: 'invalid' });
+    return;
+  }
+  const result = await checkEntry({ method: EntryMethod.QR, token: parsed.data.entryToken, store, clientIp: req.ip });
+  res.json({
+    result,
+    ...(result === 'invalid'
+      ? {}
+      : { storeId: store.id, storeName: store.name, entryOpenTime: store.entryOpenTime, entryCloseTime: store.entryCloseTime }),
   });
 });
 

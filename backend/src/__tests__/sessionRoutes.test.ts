@@ -34,6 +34,32 @@ beforeEach(async () => {
   ctx = await setup();
 });
 
+describe('entry verify (QR scan)', () => {
+  const verify = (entryToken: string) =>
+    request(app).post('/api/entry/verify').set('Authorization', `Bearer ${ctx.tokens[0]}`).send({ entryToken });
+
+  it('confirms a valid QR scanned from the store Wi-Fi', async () => {
+    const res = await verify(ctx.body.entryToken).expect(200);
+    expect(res.body).toMatchObject({ result: 'ok', storeId: ctx.store.id, storeName: 'テスト店' });
+  });
+
+  it('says when the phone is not on the store Wi-Fi', async () => {
+    await prisma.store.update({ where: { id: ctx.store.id }, data: { entryNetworks: '203.0.113.0/24' } });
+    expect((await verify(ctx.body.entryToken)).body.result).toBe('not_on_store_wifi');
+  });
+
+  it('rejects forged or unknown QR codes without naming a store', async () => {
+    const forged = await verify(`store:${ctx.store.id}:${'0'.repeat(64)}`);
+    expect(forged.body).toEqual({ result: 'invalid' });
+    expect((await verify('store:no-such-store:abc')).body).toEqual({ result: 'invalid' });
+    expect((await verify('hello')).body).toEqual({ result: 'invalid' });
+  });
+
+  it('requires login', async () => {
+    await request(app).post('/api/entry/verify').send({ entryToken: ctx.body.entryToken }).expect(401);
+  });
+});
+
 describe('session routes', () => {
   const start = (body: object) =>
     request(app).post('/api/sessions/start').set('Authorization', `Bearer ${ctx.tokens[0]}`).send({ ...ctx.body, ...body });

@@ -290,6 +290,21 @@ select {
   color: var(--in-use);
 }
 
+.banner.entry-ok {
+  background: #e3f3e8;
+  color: #1f6b3a;
+  font-weight: 600;
+}
+
+.banner.entry-warn {
+  background: #fcefd0;
+}
+
+.banner.entry-error {
+  background: #fbe1de;
+  color: var(--in-use);
+}
+
 /* Seat map */
 .seat-map {
   position: relative;

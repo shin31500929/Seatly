@@ -118,6 +118,7 @@ User 1---* Notification
 - ローカル開発では `npm run prisma:seed` が入店URL（`?entry=<token>`）を出力するので、それを開くと入店済みになる。
 
 ### 入店条件（店舗ごと）
+QRを読み取ってログインすると、アプリが `POST /api/entry/verify`（`{ entryToken }`）でサーバーに確認し、結果（`ok` / `not_on_store_wifi` / `outside_hours` / `wifi_not_configured` / `invalid`）が `ok` のときだけ席を選べる。Wi-Fiに切り替えて画面に戻ると自動で再確認する。
 利用開始（`POST /api/sessions/start`）は次をすべて満たすときだけ成功する。失敗時は 403 と理由を返す。
 1. 正しい店内QRトークン（`Entry authentication failed`）。`entryMethod` は `QR` のみ受け付け、`WIFI`/`GPS` は拒否。
 2. 店舗の受付時間内（`Outside entry hours`）。`Store.entryOpenTime`/`entryCloseTime`（`HH:MM`、`STORE_TIMEZONE` 既定 `Asia/Tokyo`）。未設定なら終日。終了が開始より前なら日付をまたぐ営業として扱う。

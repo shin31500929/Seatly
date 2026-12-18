@@ -50,6 +50,12 @@ export class QrAuthenticator implements EntryAuthenticator {
 // WIFI・GPS を entryMethod に指定したチェックインはすべて拒否する。
 const authenticators: EntryAuthenticator[] = [new QrAuthenticator()];
 
+/** 店内QRトークンから店舗IDを取り出す（署名は検証しない。検証は checkEntry で行う）。 */
+export function storeIdFromQrToken(token: string): string | null {
+  const parts = token.split(':');
+  return parts.length === 3 && parts[0] === QR_PREFIX && parts[1] ? parts[1] : null;
+}
+
 export async function verifyEntry(
   method: EntryMethod,
   token: string,
