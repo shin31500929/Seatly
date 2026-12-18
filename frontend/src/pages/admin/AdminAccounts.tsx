@@ -116,9 +116,9 @@ export function AdminAccounts() {
               <li key={u.id}>
                 <div className="grow">
                   <strong>{u.name}</strong>
-                  <div className="muted small">{u.email}</div>
+                  <div className="muted small">{u.email ?? (u.birthDate ? `生年月日 ${u.birthDate.replaceAll('-', '/')}` : '')}</div>
                   <div className="muted small">登録 {formatDate(u.createdAt)}</div>
-                  {resetFor === u.id ? (
+                  {!u.email ? null : resetFor === u.id ? (
                     <PasswordReset
                       busy={busy}
                       onCancel={() => setResetFor(null)}
@@ -139,7 +139,8 @@ export function AdminAccounts() {
                 <select
                   className={`role-select role-${u.role.toLowerCase()}`}
                   value={u.role}
-                  disabled={busy}
+                  disabled={busy || !u.email}
+                  title={!u.email ? 'お客さまのアカウント（メールアドレスなし）は店員・管理者にできません' : undefined}
                   onChange={(e) => changeRole(u, e.target.value as Role)}
                   aria-label={`${u.name} の権限`}
                 >

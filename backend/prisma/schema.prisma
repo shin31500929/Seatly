@@ -52,14 +52,21 @@ enum Rarity {
 
 model User {
   id           String             @id @default(cuid())
-  email        String             @unique
-  passwordHash String
+  /// 店員・管理者のログインID。お客さまは持たない（フルネーム＋生年月日でログイン）
+  email        String?            @unique
+  /// 店員・管理者のパスワード。お客さまは持たない
+  passwordHash String?
   name         String
+  /// お客さまのログイン用: 生年月日（YYYY-MM-DD）と、空白を除いて正規化したフルネーム
+  birthDate    String?
+  nameKey      String?
   role         Role               @default(USER)
   sessions     Session[]
   stamps       StampAcquisition[]
   histories    UsageHistory[]
   createdAt    DateTime           @default(now())
+
+  @@unique([nameKey, birthDate])
 }
 
 model Store {
@@ -119,6 +126,9 @@ model Session {
   notifiedAway10   Boolean      @default(false)
   notifiedAway5    Boolean      @default(false)
   notifiedAwayEnd  Boolean      @default(false)
+  /// 延長した回数と、延長で増えた利用時間（分）
+  extensionCount   Int          @default(0)
+  extendedMinutes  Int          @default(0)
   user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   store            Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
   seat             Seat         @relation(fields: [seatId], references: [id], onDelete: Cascade)

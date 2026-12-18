@@ -2,6 +2,7 @@ import { EntryMethod, Gender, SeatState, SessionState } from '@prisma/client';
 import { prisma } from './lib/prisma.js';
 import { getSocket } from './socket.js';
 import { config } from './config.js';
+import { usageEndsAt } from './domain/sessionRules.js';
 import { notifyUser } from './notifications.js';
 
 const OPEN_STATES: SessionState[] = [SessionState.ACTIVE, SessionState.AWAY];
@@ -136,11 +137,11 @@ async function drawStamp() {
 
 /** 上限を超えたセッションの終了理由。超えていなければ null。 */
 export function expiryReason(
-  session: { state: SessionState; startedAt: Date; awayStartedAt: Date | null },
+  session: { state: SessionState; startedAt: Date; awayStartedAt: Date | null; extendedMinutes: number },
   now: Date,
 ): 'usage_limit' | 'away_limit' | null {
   if (!OPEN_STATES.includes(session.state)) return null;
-  if (now.getTime() - session.startedAt.getTime() >= config.usageLimitMinutes * 60_000) {
+  if (now.getTime() >= usageEndsAt(session).getTime()) {
     return 'usage_limit';
   }
   if (
@@ -154,11 +155,11 @@ export function expiryReason(
 }
 
 const releaseMessages: Record<'usage_limit' | 'away_limit', string> = {
-  usage_limit: '利用時間の上限（2時間）に達したため、席を解放しました',
+  usage_limit: '利用時間の上限に達したため、席を解放しました',
   away_limit: '離席時間の上限（30分）に達したため、席を解放しました',
 };
 
-/** 利用2時間・離席30分の上限を超えたセッションを強制終了し、席を解放する。 */
+/** 利用時間（2時間＋延長分）・離席30分の上限を超えたセッションを強制終了し、席を解放する。 */
 export async function releaseExpiredSessions(now: Date = new Date()) {
   const sessions = await prisma.session.findMany({ where: { state: { in: OPEN_STATES } } });
   const released: { sessionId: string; reason: 'usage_limit' | 'away_limit' }[] = [];

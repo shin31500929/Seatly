@@ -50,12 +50,6 @@ export class QrAuthenticator implements EntryAuthenticator {
 // WIFI・GPS を entryMethod に指定したチェックインはすべて拒否する。
 const authenticators: EntryAuthenticator[] = [new QrAuthenticator()];
 
-/** 店内QRトークンから店舗IDを取り出す（署名は検証しない。検証は checkEntry で行う）。 */
-export function storeIdFromQrToken(token: string): string | null {
-  const parts = token.split(':');
-  return parts.length === 3 && parts[0] === QR_PREFIX && parts[1] ? parts[1] : null;
-}
-
 export async function verifyEntry(
   method: EntryMethod,
   token: string,
@@ -182,8 +176,16 @@ export async function checkEntry(input: {
   if (!isWithinEntryHours(input.store.entryOpenTime, input.store.entryCloseTime, input.now ?? new Date())) {
     return 'outside_hours';
   }
-  const networks = splitNetworks(input.store.entryNetworks);
+  return checkStoreWifi(input.store, input.clientIp);
+}
+
+/** 店舗Wi-Fiから接続しているか（席の確保・延長のときに確認する）。 */
+export function checkStoreWifi(
+  store: Pick<StoreEntrySettings, 'entryNetworks'>,
+  clientIp: string | undefined,
+): 'ok' | 'wifi_not_configured' | 'not_on_store_wifi' {
+  const networks = splitNetworks(store.entryNetworks);
   if (!networks.length) return 'wifi_not_configured';
-  if (!isOnStoreNetwork(input.clientIp, networks)) return 'not_on_store_wifi';
+  if (!isOnStoreNetwork(clientIp, networks)) return 'not_on_store_wifi';
   return 'ok';
 }

@@ -2,6 +2,16 @@ import { config } from '../config.js';
 
 export type SessionNotice = 'usage_10' | 'usage_5' | 'usage_end' | 'away_10' | 'away_5' | 'away_end' | 'overdue';
 
+/** 延長分を含めたそのセッションの利用時間の上限（分）。 */
+export function usageLimitFor(session: { extendedMinutes: number }): number {
+  return config.usageLimitMinutes + session.extendedMinutes;
+}
+
+/** 利用終了時刻。 */
+export function usageEndsAt(session: { startedAt: Date; extendedMinutes: number }): Date {
+  return new Date(session.startedAt.getTime() + usageLimitFor(session) * 60_000);
+}
+
 export function remainingMinutes(startedAt: Date, now: Date, maxMinutes: number): number {
   const elapsed = Math.floor((now.getTime() - startedAt.getTime()) / 60000);
   return maxMinutes - elapsed;
@@ -12,8 +22,8 @@ export function remainingMinutes(startedAt: Date, now: Date, maxMinutes: number)
  * 定期処理が遅れたり再起動を挟んだりして1分飛んでも通知を取りこぼさない。
  * 重複送信は Session.notified* フラグで防ぐ。
  */
-export function detectUsageNotice(startedAt: Date, now: Date): SessionNotice | null {
-  const remain = remainingMinutes(startedAt, now, config.usageLimitMinutes);
+export function detectUsageNotice(startedAt: Date, now: Date, extendedMinutes = 0): SessionNotice | null {
+  const remain = remainingMinutes(startedAt, now, usageLimitFor({ extendedMinutes }));
   if (remain < 0) return 'overdue';
   if (remain === 0) return 'usage_end';
   if (remain <= 5) return 'usage_5';

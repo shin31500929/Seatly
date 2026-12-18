@@ -272,6 +272,16 @@ select {
   gap: 8px;
 }
 
+/* Extension */
+.extend-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #fcefd0;
+}
+
 /* Banners */
 .banner {
   padding: 10px 14px;
@@ -286,21 +296,6 @@ select {
 }
 
 .banner.error {
-  background: #fbe1de;
-  color: var(--in-use);
-}
-
-.banner.entry-ok {
-  background: #e3f3e8;
-  color: #1f6b3a;
-  font-weight: 600;
-}
-
-.banner.entry-warn {
-  background: #fcefd0;
-}
-
-.banner.entry-error {
   background: #fbe1de;
   color: var(--in-use);
 }

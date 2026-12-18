@@ -5,8 +5,11 @@ import type { Role } from './types';
 export type AuthUser = { name: string; role: Role };
 export type AuthValue = {
   user: AuthUser | null;
+  /** 店員・管理者（メールアドレス＋パスワード） */
   login: (email: string, password: string, portal: Portal) => Promise<AuthUser>;
-  register: (name: string, email: string, password: string) => Promise<AuthUser>;
+  /** お客さま（フルネーム＋生年月日） */
+  customerLogin: (name: string, birthDate: string) => Promise<AuthUser>;
+  register: (name: string, birthDate: string) => Promise<AuthUser>;
   logout: () => void;
 };
 

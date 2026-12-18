@@ -21,6 +21,7 @@ const SESSION_EVENTS = [
   'session:away-ended',
   'session:ended',
   'session:force-ended',
+  'session:extended',
 ] as const;
 
 /** Subscribes to the backend's Socket.IO broadcasts for the lifetime of the component. */

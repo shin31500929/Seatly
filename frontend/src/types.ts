@@ -32,13 +32,24 @@ export type Session = {
   startedAt: string;
   awayStartedAt: string | null;
   endedAt: string | null;
+  extensionCount: number;
+  extendedMinutes: number;
   seat: Seat;
   store: { id: string; name: string };
 };
 
+export type SessionLimits = {
+  usageMinutes: number;
+  awayMinutes: number;
+  /** 1回の延長で増える分数・延長できる回数・残り何分から延長できるか */
+  extensionMinutes: number;
+  maxExtensions: number;
+  extendWindowMinutes: number;
+};
+
 export type CurrentSession = {
   session: Session | null;
-  limits: { usageMinutes: number; awayMinutes: number };
+  limits: SessionLimits;
 };
 
 export type StampDesign = {
@@ -96,7 +107,9 @@ export const ROLE_LABEL: Record<Role, string> = {
 
 export type AdminUser = {
   id: string;
-  email: string;
+  /** お客さまはメールアドレスを持たない（フルネーム＋生年月日でログイン） */
+  email: string | null;
+  birthDate: string | null;
   name: string;
   role: Role;
   createdAt: string;
@@ -108,6 +121,7 @@ export type StaffSeatSession = {
   peopleCount: number;
   startedAt: string;
   awayStartedAt: string | null;
+  extendedMinutes: number;
   userName: string;
 };
 
@@ -115,5 +129,5 @@ export type StaffSeat = Seat & { session: StaffSeatSession | null };
 
 export type StaffSeats = {
   seats: StaffSeat[];
-  limits: { usageMinutes: number; awayMinutes: number };
+  limits: SessionLimits;
 };

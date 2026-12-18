@@ -87,7 +87,7 @@ describe('staff routes', () => {
 
   it('lists the store seats with the open session on each', async () => {
     const res = await request(app).get(`/api/staff/stores/${ctx.store.id}/seats`).set('Authorization', `Bearer ${ctx.staffToken}`).expect(200);
-    expect(res.body.limits).toEqual({ usageMinutes: 120, awayMinutes: 30 });
+    expect(res.body.limits).toMatchObject({ usageMinutes: 120, awayMinutes: 30, extensionMinutes: 60, maxExtensions: 1 });
     expect(res.body.seats.map((s: { code: string }) => s.code)).toEqual(['A1', 'A2']);
     const [a1, a2] = res.body.seats;
     expect(a1.state).toBe(SeatState.IN_USE);

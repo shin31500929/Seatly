@@ -50,35 +50,55 @@ beforeEach(async () => {
 
 const as = (token: string) => ({ Authorization: `Bearer ${token}` });
 
-describe('customer sign-up', () => {
+describe('customer sign-up and login (full name + birth date)', () => {
+  const register = (body: object) => request(app).post('/api/auth/register').send(body);
+  const login = (body: object) => request(app).post('/api/auth/customer-login').send(body);
+  const hanako = { name: '山田 花子', birthDate: '1990-04-01' };
+
   it('creates a USER account, returns a token and lets them log in', async () => {
-    const res = await request(app)
-      .post('/api/auth/register')
-      .send({ name: ' 佐藤 ', email: 'Sato@Example.com', password: 'secret-pass' })
-      .expect(201);
-    expect(res.body).toMatchObject({ role: 'USER', name: '佐藤' });
-    expect(res.body.token).toEqual(expect.any(String));
-    const saved = await prisma.user.findUniqueOrThrow({ where: { email: 'sato@example.com' } });
-    expect(await bcrypt.compare('secret-pass', saved.passwordHash)).toBe(true);
-    await request(app).post('/api/auth/login').send({ email: 'SATO@example.com', password: 'secret-pass' }).expect(200);
-    // 発行されたトークンでそのまま利用者 API を使える
-    await request(app).get('/api/sessions/current').set(as(res.body.token)).expect(200);
+    const res = await register({ ...hanako, name: ' 山田　花子 ' }).expect(201);
+    expect(res.body).toMatchObject({ role: 'USER', name: '山田 花子' });
+    const saved = await prisma.user.findFirstOrThrow({ where: { nameKey: '山田花子' } });
+    expect(saved).toMatchObject({ email: null, passwordHash: null, birthDate: '1990-04-01' });
+    // 空白や全角/半角の違いは同じ名前として扱う
+    const again = await login({ ...hanako, name: '山田花子' }).expect(200);
+    await request(app).get('/api/sessions/current').set(as(again.body.token)).expect(200);
   });
 
   it('never lets sign-up choose a role', async () => {
-    const res = await request(app)
-      .post('/api/auth/register')
-      .send({ name: 'x', email: 'x@example.com', password: 'secret-pass', role: 'ADMIN' })
-      .expect(201);
+    const res = await register({ ...hanako, role: 'ADMIN' }).expect(201);
     expect(res.body.role).toBe('USER');
   });
 
-  it('rejects duplicate emails and weak input', async () => {
-    const send = (body: object) => request(app).post('/api/auth/register').send(body);
-    await send({ name: 'c', email: 'C@test.local', password: 'secret-pass' }).expect(409);
-    await send({ name: '', email: 'n@example.com', password: 'secret-pass' }).expect(400);
-    await send({ name: 'n', email: 'not-an-email', password: 'secret-pass' }).expect(400);
-    await send({ name: 'n', email: 'n@example.com', password: 'short' }).expect(400);
+  it('rejects the same name and birth date twice, and bad input', async () => {
+    await register(hanako).expect(201);
+    expect((await register({ ...hanako, name: '山田花子' }).expect(409)).body.message).toBe('Already registered');
+    await register({ ...hanako, birthDate: '1990-01-01' }).expect(201); // 同姓同名でも誕生日が違えば別の人
+    await register({ ...hanako, name: '  ' }).expect(400);
+    await register({ ...hanako, name: '別人', birthDate: '1990-02-30' }).expect(400);
+    await register({ ...hanako, name: '別人', birthDate: '2999-01-01' }).expect(400);
+  });
+
+  it('rejects an unknown name or birth date', async () => {
+    await register(hanako).expect(201);
+    await login({ ...hanako, birthDate: '1990-04-02' }).expect(401);
+    await login({ ...hanako, name: '山田 太郎' }).expect(401);
+    await login({ name: '', birthDate: 'x' }).expect(401);
+  });
+
+  it('does not let staff log in through the customer page', async () => {
+    await prisma.user.update({ where: { id: ctx.staff.user.id }, data: { nameKey: '店員', birthDate: '1990-01-01' } });
+    await login({ name: '店員', birthDate: '1990-01-01' }).expect(401);
+  });
+
+  it('does not give customers a password or a staff role', async () => {
+    await register(hanako).expect(201);
+    const user = await prisma.user.findFirstOrThrow({ where: { nameKey: '山田花子' } });
+    const patch = (body: object) => request(app).patch(`/api/admin/users/${user.id}`).set(as(ctx.admin.token)).send(body);
+    await patch({ password: 'long-password' }).expect(400);
+    expect((await patch({ role: 'STAFF' }).expect(400)).body.message).toBe('Customer account has no email');
+    await patch({ name: '佐藤 花子' }).expect(200);
+    await login({ name: '佐藤花子', birthDate: hanako.birthDate }).expect(200);
   });
 });
 
