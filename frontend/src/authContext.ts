@@ -2,7 +2,8 @@ import { createContext, useContext } from 'react';
 import type { Portal } from './portal';
 import type { Role } from './types';
 
-export type AuthUser = { name: string; role: Role };
+/** guest: 登録せずに使っているお客さま（スタンプは付かない） */
+export type AuthUser = { name: string; role: Role; guest?: boolean };
 export type AuthValue = {
   user: AuthUser | null;
   /** 店員・管理者（メールアドレス＋パスワード） */
@@ -10,6 +11,8 @@ export type AuthValue = {
   /** お客さま（フルネーム＋生年月日） */
   customerLogin: (name: string, birthDate: string) => Promise<AuthUser>;
   register: (name: string, birthDate: string) => Promise<AuthUser>;
+  /** 登録せずにゲストとして使う */
+  guestLogin: () => Promise<AuthUser>;
   logout: () => void;
 };
 
