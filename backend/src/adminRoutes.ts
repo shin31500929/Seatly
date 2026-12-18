@@ -219,6 +219,8 @@ adminRouter.get('/users', async (req, res) => {
   const role = typeof req.query.role === 'string' && req.query.role in Role ? (req.query.role as Role) : undefined;
   const users = await prisma.user.findMany({
     where: {
+      // ゲストは一時的な利用者なのでアカウント一覧には出さない
+      isGuest: false,
       ...(role ? { role } : {}),
       ...(q ? { OR: [{ email: { contains: q } }, { name: { contains: q } }] } : {}),
     },

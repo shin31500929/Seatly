@@ -203,6 +203,12 @@ describe('admin: accounts', () => {
     expect(found.body.map((u: { email: string }) => u.email)).toEqual(['s@test.local']);
   });
 
+  it('leaves guests out of the account list', async () => {
+    await request(app).post('/api/auth/guest').expect(201);
+    const all = await request(app).get('/api/admin/users').set(as(ctx.admin.token)).expect(200);
+    expect(all.body.map((u: { name: string }) => u.name)).not.toContain('ゲスト');
+  });
+
   it('creates a staff account that can log in', async () => {
     await request(app)
       .post('/api/admin/users')

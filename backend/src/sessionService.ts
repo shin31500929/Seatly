@@ -109,14 +109,14 @@ export async function finishSession(sessionId: string, reason: FinishReason, now
   const forced = reason !== 'user';
   const session = await prisma.session.findUnique({
     where: { id: sessionId },
-    include: { seat: true, store: true },
+    include: { seat: true, store: true, user: { select: { isGuest: true } } },
   });
   if (!session || !OPEN_STATES.includes(session.state)) return null;
   const seatIds = await heldSeatIds(session);
 
   // スタンプは利用者が自分で終了したとき・店員が解放したときに付与する。
-  // 上限（利用2時間・離席30分）による自動解放では付与しない。
-  const selected = stampEligible(reason) ? await drawStamp() : null;
+  // 上限（利用2時間・離席30分）による自動解放、ゲストの利用では付与しない。
+  const selected = stampEligible(reason) && !session.user.isGuest ? await drawStamp() : null;
 
   const ended = await prisma.$transaction(async (tx) => {
     const transitioned = await tx.session.updateMany({

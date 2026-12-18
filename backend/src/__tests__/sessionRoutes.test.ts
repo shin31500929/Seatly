@@ -241,3 +241,34 @@ describe('group seating by party size', () => {
     expect((await prisma.seat.findUnique({ where: { id: s.t1.id } }))!.state).toBe(SeatState.VACANT);
   });
 });
+
+describe('guest mode', () => {
+  it('lets a guest use a seat without registering, without awarding a stamp', async () => {
+    await prisma.stampDesign.create({ data: { title: 'コーヒー', imageEmoji: '☕', rarity: 'COMMON', weight: 1 } });
+    const login = await request(app).post('/api/auth/guest').expect(201);
+    expect(login.body).toMatchObject({ role: 'USER', name: 'ゲスト', guest: true });
+    const auth = `Bearer ${login.body.token}`;
+
+    const started = await request(app).post('/api/sessions/start').set('Authorization', auth).send(ctx.body).expect(201);
+    const ended = await request(app).post(`/api/sessions/${started.body.id}/end`).set('Authorization', auth).expect(200);
+    expect(ended.body.stamp).toBeNull();
+    expect(await prisma.stampAcquisition.count()).toBe(0);
+    const history = await request(app).get('/api/history/me').set('Authorization', auth).expect(200);
+    expect(history.body).toHaveLength(1);
+  });
+
+  it('gives every guest a separate account', async () => {
+    const a = await request(app).post('/api/auth/guest').expect(201);
+    const b = await request(app).post('/api/auth/guest').expect(201);
+    expect(a.body.token).not.toBe(b.body.token);
+    expect(await prisma.user.count({ where: { isGuest: true } })).toBe(2);
+  });
+
+  it('still awards stamps to registered customers', async () => {
+    await prisma.stampDesign.create({ data: { title: 'コーヒー', imageEmoji: '☕', rarity: 'COMMON', weight: 1 } });
+    const auth = `Bearer ${ctx.tokens[0]}`;
+    const started = await request(app).post('/api/sessions/start').set('Authorization', auth).send(ctx.body).expect(201);
+    const ended = await request(app).post(`/api/sessions/${started.body.id}/end`).set('Authorization', auth).expect(200);
+    expect(ended.body.stamp).toMatchObject({ title: 'コーヒー' });
+  });
+});

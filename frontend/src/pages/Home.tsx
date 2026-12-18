@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import { useAuth } from '../authContext';
 import { getEntryToken } from '../entryToken';
 import { useSeatSocket } from '../useSeatSocket';
 import type { AppNotification, CurrentSession, Seat, Session, StampDesign, Store } from '../types';
@@ -12,6 +13,7 @@ import { SeatLegend, SeatMap } from './SeatMap';
 const DISMISSED_KEY = 'seatly.dismissedNotifications';
 
 export function Home() {
+  const guest = useAuth().user?.guest ?? false;
   const [stores, setStores] = useState<Store[]>([]);
   const [storeId, setStoreId] = useState('');
   const [seats, setSeats] = useState<Seat[]>([]);
@@ -225,7 +227,7 @@ export function Home() {
         />
       ) : null}
 
-      {award ? <StampAward stamp={award.stamp} onClose={() => setAward(null)} /> : null}
+      {award ? <StampAward stamp={award.stamp} guest={guest} onClose={() => setAward(null)} /> : null}
     </>
   );
 }
@@ -252,7 +254,7 @@ function SessionNotifications({ session, notifications }: { session: Session; no
   );
 }
 
-function StampAward({ stamp, onClose }: { stamp: StampDesign | null; onClose: () => void }) {
+function StampAward({ stamp, guest, onClose }: { stamp: StampDesign | null; guest: boolean; onClose: () => void }) {
   return (
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet center" onClick={(e) => e.stopPropagation()} role="dialog" aria-labelledby="award-title">
@@ -268,13 +270,16 @@ function StampAward({ stamp, onClose }: { stamp: StampDesign | null; onClose: ()
         ) : (
           <p className="muted">お席を解放しました。</p>
         )}
+        {guest ? <p className="muted small">次回は新規登録すると、ご利用ごとにスタンプを集められます。</p> : null}
         <div className="row">
-          <button className="btn grow" onClick={onClose}>
+          <button className={guest ? 'btn primary grow' : 'btn grow'} onClick={onClose}>
             閉じる
           </button>
-          <Link className="btn primary grow" to="/stamps" onClick={onClose}>
-            スタンプを見る
-          </Link>
+          {guest ? null : (
+            <Link className="btn primary grow" to="/stamps" onClick={onClose}>
+              スタンプを見る
+            </Link>
+          )}
         </div>
       </div>
     </div>

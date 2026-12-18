@@ -36,6 +36,11 @@ function App() {
   const navigate = useNavigate();
 
   function signOut() {
+    if (
+      user?.guest &&
+      !window.confirm('ゲストの利用を終了しますか？\n終了すると、この画面には戻れません（利用中の席は時間が来ると自動で解放されます）。')
+    )
+      return;
     const next = user ? PORTALS[portalFor(user.role)].path : PORTALS.user.path;
     logout();
     navigate(next, { replace: true });
@@ -63,9 +68,13 @@ function App() {
   return (
     <main>
       <header className="app-header">
-        <h1>Seatly{isStaff ? <span className="role-tag">{user.role === 'ADMIN' ? '管理者' : '店員'}</span> : null}</h1>
+        <h1>
+          Seatly
+          {isStaff ? <span className="role-tag">{user.role === 'ADMIN' ? '管理者' : '店員'}</span> : null}
+          {user.guest ? <span className="role-tag guest">ゲスト</span> : null}
+        </h1>
         <button className="link" onClick={signOut}>
-          ログアウト
+          {user.guest ? 'ゲスト利用を終了' : 'ログアウト'}
         </button>
       </header>
       <nav className="tabs">
@@ -79,7 +88,7 @@ function App() {
             <NavLink to="/" end>
               座席
             </NavLink>
-            <NavLink to="/stamps">スタンプ</NavLink>
+            {user.guest ? null : <NavLink to="/stamps">スタンプ</NavLink>}
             <NavLink to="/history">履歴</NavLink>
           </>
         )}
@@ -89,7 +98,7 @@ function App() {
         <Route path={PORTALS.staff.path} element={<AfterLogin role={user.role} />} />
         <Route path={PORTALS.admin.path} element={<AfterLogin role={user.role} />} />
         <Route path="/" element={isStaff ? toHome : <Home />} />
-        <Route path="/stamps" element={isStaff ? toHome : <Stamps />} />
+        <Route path="/stamps" element={isStaff || user.guest ? toHome : <Stamps />} />
         <Route path="/collection" element={<Navigate to="/stamps" replace />} />
         <Route path="/history" element={isStaff ? toHome : <History />} />
         <Route path="/staff/*" element={isStaff ? <Staff /> : toHome} />

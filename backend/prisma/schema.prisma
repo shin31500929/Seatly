@@ -63,6 +63,8 @@ model User {
   birthDate    String?
   nameKey      String?
   role         Role               @default(USER)
+  /// 登録せずに使うゲスト。名前・生年月日を持たず、スタンプは付与しない
+  isGuest      Boolean            @default(false)
   sessions     Session[]
   stamps       StampAcquisition[]
   histories    UsageHistory[]
