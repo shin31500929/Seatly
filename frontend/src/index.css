@@ -1077,3 +1077,65 @@ select {
   font-weight: 600;
   vertical-align: middle;
 }
+
+/* Admin floor plan editor */
+.floor-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.floor-editor p {
+  margin: 0;
+}
+
+.floor-size {
+  align-items: flex-end;
+  flex-wrap: wrap;
+}
+
+.floor-size label {
+  flex: 1 1 110px;
+}
+
+.floor-size input {
+  width: 100%;
+}
+
+.seat-map.floor {
+  background-color: #faf6f1;
+  background-image:
+    linear-gradient(to right, #eadfd2 1px, transparent 1px),
+    linear-gradient(to bottom, #eadfd2 1px, transparent 1px);
+  touch-action: none;
+  overflow: hidden;
+}
+
+.seat.seat-draggable {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.seat.seat-dragging {
+  cursor: grabbing;
+  transition: none;
+  z-index: 2;
+  opacity: 0.85;
+}
+
+.seat.seat-overlap {
+  outline: 3px solid var(--in-use);
+  outline-offset: 1px;
+}
+
+.floor-status {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.floor-editor .seat-map.floor {
+  user-select: none;
+  -webkit-user-select: none;
+}

@@ -131,6 +131,32 @@ describe('admin: stores and seats', () => {
     expect(await prisma.seat.count({ where: { storeId: ctx.store.id } })).toBe(1);
   });
 
+  it('saves the floor plan: floor size and every seat position at once, even for occupied seats', async () => {
+    await prisma.store.update({ where: { id: ctx.store.id }, data: { layoutJson: JSON.stringify({ width: 360, height: 640, bg: '/x.svg' }) } });
+    const b = await prisma.seat.create({ data: { storeId: ctx.store.id, code: 'B1', type: SeatType.SOFA2, x: 60, y: 0, state: 'IN_USE' } });
+    const url = `/api/admin/stores/${ctx.store.id}/layout`;
+    const body = { width: 400, height: 300, seats: [{ id: ctx.seat.id, x: 16, y: 200 }, { id: b.id, x: 320, y: 24 }] };
+
+    await request(app).put(url).set(as(ctx.staff.token)).send(body).expect(403);
+    await request(app).put(url).set(as(ctx.admin.token)).send(body).expect(200);
+    emit.mockClear();
+    await request(app).put(url).set(as(ctx.admin.token)).send(body).expect(200);
+    expect(emit).toHaveBeenCalledWith('store:layout-changed', { storeId: ctx.store.id });
+
+    expect(await prisma.seat.findUnique({ where: { id: b.id } })).toMatchObject({ x: 320, y: 24, state: 'IN_USE' });
+    const stores = await request(app).get('/api/stores').set(as(ctx.customer.token)).expect(200);
+    expect(stores.body[0].layoutJson).toEqual({ width: 400, height: 300, bg: '/x.svg' });
+
+    // seats of another store, seats outside the floor and silly sizes are refused
+    const other = await prisma.store.create({ data: { name: '別店', layoutJson: '{}' } });
+    const foreign = await prisma.seat.create({ data: { storeId: other.id, code: 'Z1', type: SeatType.COUNTER, x: 0, y: 0 } });
+    await request(app).put(url).set(as(ctx.admin.token)).send({ ...body, seats: [{ id: foreign.id, x: 0, y: 0 }] }).expect(400);
+    await request(app).put(url).set(as(ctx.admin.token)).send({ ...body, seats: [{ id: b.id, x: 500, y: 0 }] }).expect(400);
+    await request(app).put(url).set(as(ctx.admin.token)).send({ ...body, width: 50 }).expect(400);
+    await request(app).put(`/api/admin/stores/nope/layout`).set(as(ctx.admin.token)).send(body).expect(404);
+    expect(await prisma.seat.findUnique({ where: { id: foreign.id } })).toMatchObject({ x: 0, y: 0 });
+  });
+
   it('refuses to delete an occupied seat, and keeps history when a used seat is deleted', async () => {
     const started = await request(app)
       .post('/api/sessions/start')

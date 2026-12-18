@@ -11,7 +11,7 @@ import { StorePicker } from './StorePicker';
 import { useStaffStore } from './staffStore';
 
 export function SeatMonitor() {
-  const { stores, store, storeId, setStoreId, error: storeError } = useStaffStore();
+  const { stores, store, storeId, setStoreId, error: storeError, reload: reloadStores } = useStaffStore();
   const [data, setData] = useState<StaffSeats | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -53,7 +53,9 @@ export function SeatMonitor() {
     onSessionEvent: scheduleLoad,
     onReconnect: scheduleLoad,
     onLayoutChanged: (changed) => {
-      if (changed === storeId) scheduleLoad();
+      if (changed !== storeId) return;
+      scheduleLoad();
+      reloadStores();
     },
     onConnectionChange: setConnected,
   });
@@ -113,6 +115,7 @@ export function SeatMonitor() {
             <SeatMap
               seats={seats}
               width={store.layoutJson.width ?? 360}
+              height={store.layoutJson.height}
               mySeatId={null}
               selectable={(seat) => Boolean((seat as StaffSeat).session)}
               onSelect={(seat) => setSelectedId(seat.id)}

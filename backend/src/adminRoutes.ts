@@ -125,6 +125,52 @@ adminRouter.patch('/seats/:seatId', async (req, res) => {
   }
 });
 
+/**
+ * 配置図エディタの保存。フロアの広さと全席の位置をまとめて書き換える。
+ * 位置だけを変えるので、利用中・離席中の席も動かせる（利用状態には触れない）。
+ */
+const layoutSchema = z.object({
+  width: z.number().int().min(200).max(2000),
+  height: z.number().int().min(120).max(2000),
+  seats: z
+    .array(z.object({ id: z.string().min(1), x: z.number().int().min(0).max(2000), y: z.number().int().min(0).max(2000) }))
+    .max(500),
+});
+
+adminRouter.put('/stores/:storeId/layout', async (req, res) => {
+  const parsed = layoutSchema.safeParse(req.body);
+  if (!parsed.success) return invalid(res, parsed.error);
+  const { width, height, seats } = parsed.data;
+  const storeId = String(req.params.storeId);
+  const store = await prisma.store.findUnique({ where: { id: storeId }, include: { seats: { select: { id: true } } } });
+  if (!store) {
+    res.status(404).json({ message: 'Store not found' });
+    return;
+  }
+  const own = new Set(store.seats.map((s) => s.id));
+  if (seats.some((s) => !own.has(s.id)) || new Set(seats.map((s) => s.id)).size !== seats.length) {
+    res.status(400).json({ message: 'Unknown seat' });
+    return;
+  }
+  if (seats.some((s) => s.x >= width || s.y >= height)) {
+    res.status(400).json({ message: 'Seat outside the floor' });
+    return;
+  }
+  // 背景画像など、ほかの配置情報は残す
+  let layout: Record<string, unknown> = {};
+  try {
+    layout = JSON.parse(store.layoutJson) ?? {};
+  } catch {
+    layout = {};
+  }
+  await prisma.$transaction([
+    prisma.store.update({ where: { id: storeId }, data: { layoutJson: JSON.stringify({ ...layout, width, height }) } }),
+    ...seats.map((s) => prisma.seat.update({ where: { id: s.id }, data: { x: s.x, y: s.y } })),
+  ]);
+  emitLayoutChanged(storeId);
+  res.json({ width, height, seats: seats.length });
+});
+
 adminRouter.delete('/seats/:seatId', async (req, res) => {
   const seatId = String(req.params.seatId);
   const seat = await prisma.seat.findUnique({ where: { id: seatId } });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api';
 import type { Store } from '../../types';
 
@@ -10,7 +10,7 @@ export function useStaffStore() {
   const [storeId, setStoreIdState] = useState(() => localStorage.getItem(KEY) ?? '');
   const [error, setError] = useState('');
 
-  useEffect(() => {
+  const reload = useCallback(() => {
     api<Store[]>('/api/stores')
       .then((items) => {
         setStores(items);
@@ -19,10 +19,12 @@ export function useStaffStore() {
       .catch((err: Error) => setError(err.message));
   }, []);
 
+  useEffect(reload, [reload]);
+
   function setStoreId(id: string) {
     localStorage.setItem(KEY, id);
     setStoreIdState(id);
   }
 
-  return { stores, store: stores.find((s) => s.id === storeId), storeId, setStoreId, error };
+  return { stores, store: stores.find((s) => s.id === storeId), storeId, setStoreId, error, reload };
 }

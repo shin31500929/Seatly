@@ -98,7 +98,10 @@ export function Home() {
     },
     onNotification: (n) => setNotifications((prev) => (prev.some((p) => p.id === n.id) ? prev : [n, ...prev])),
     onLayoutChanged: (changed) => {
-      if (changed === storeId) void loadSeats(storeId);
+      if (changed !== storeId) return;
+      void loadSeats(storeId);
+      // フロアの広さも変わることがあるので店舗情報も読み直す
+      api<Store[]>('/api/stores').then(setStores).catch(() => undefined);
     },
     onConnectionChange: setConnected,
   });
@@ -174,6 +177,7 @@ export function Home() {
           <SeatMap
             seats={seats}
             width={store.layoutJson.width ?? 360}
+            height={store.layoutJson.height}
             mySeatId={session?.seatId ?? null}
             selectable={!session && entryOk && entryStoreId === storeId}
             onSelect={setSelected}
