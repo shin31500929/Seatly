@@ -1185,3 +1185,29 @@ select {
     0 0 0 6px var(--mine);
   z-index: 1;
 }
+
+/* A vacant seat the group can still add while it is short of seats. */
+.seat.seat-addable {
+  animation: seat-addable-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes seat-addable-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(47, 111, 214, 0);
+  }
+  50% {
+    box-shadow:
+      0 0 0 3px #fff,
+      0 0 0 6px rgba(47, 111, 214, 0.55);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat.seat-addable {
+    animation: none;
+    box-shadow:
+      0 0 0 3px #fff,
+      0 0 0 5px rgba(47, 111, 214, 0.45);
+  }
+}
