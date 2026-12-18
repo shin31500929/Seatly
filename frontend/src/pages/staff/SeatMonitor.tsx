@@ -7,11 +7,11 @@ import type { StaffSeat, StaffSeats } from '../../types';
 import { SEAT_TYPE_LABEL } from '../../types';
 import { SeatLegend, SeatMap } from '../SeatMap';
 import { ALERT_MS, sessionTiming, shortLeft } from './seatTiming';
-import { StorePicker } from './StorePicker';
-import { useStaffStore } from './staffStore';
+import { StorePicker } from '../../shared/StorePicker';
+import { STAFF_STORE_KEY, useStoreSelection } from '../../shared/storeSelection';
 
 export function SeatMonitor() {
-  const { stores, store, storeId, setStoreId, error: storeError, reload: reloadStores } = useStaffStore();
+  const { stores, store, storeId, setStoreId, error: storeError, reload: reloadStores } = useStoreSelection(STAFF_STORE_KEY);
   const [data, setData] = useState<StaffSeats | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState('');

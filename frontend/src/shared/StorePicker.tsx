@@ -1,4 +1,4 @@
-import type { Store } from '../../types';
+import type { Store } from '../types';
 
 export function StorePicker({ stores, storeId, onChange }: { stores: Store[]; storeId: string; onChange: (id: string) => void }) {
   const store = stores.find((s) => s.id === storeId);

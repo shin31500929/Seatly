@@ -241,11 +241,13 @@ describe('role-specific login pages', () => {
   const login = (email: string, portal?: string) =>
     request(app).post('/api/auth/login').send({ email, password: 'login-pass', portal });
 
-  it('lets each role in only through its own page (admins may use the staff page)', async () => {
+  it('lets each role in only through its own page', async () => {
     await login('c@test.local', 'user').expect(200);
     await login('s@test.local', 'staff').expect(200);
-    await login('a@test.local', 'staff').expect(200);
     await login('a@test.local', 'admin').expect(200);
+
+    const adminOnStaffPage = await login('a@test.local', 'staff').expect(403);
+    expect(adminOnStaffPage.body).toMatchObject({ message: 'Wrong login page', role: 'ADMIN' });
 
     const wrong = await login('s@test.local', 'user').expect(403);
     expect(wrong.body).toMatchObject({ message: 'Wrong login page', role: 'STAFF' });

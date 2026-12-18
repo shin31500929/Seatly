@@ -137,7 +137,7 @@ export function AdminWifi() {
           ) : null}
         </div>
         <p className="muted small">
-          ここで登録したWi-Fiの中から、店舗ごとに使うWi-Fiを<Link to="/staff/entry-settings">入店設定</Link>
+          ここで登録したWi-Fiの中から、店舗ごとに使うWi-Fiを<Link to="/admin/entry-settings">入店設定</Link>
           で選びます。お客さまは、その店舗に選ばれたWi-Fiに接続しているときだけ席を確保できます。
         </p>
         {clientIp ? <p className="muted small">この端末の接続元: {clientIp}</p> : null}

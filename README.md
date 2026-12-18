@@ -90,7 +90,7 @@ User 1---* Notification
 ## 9. API設計
 - `POST /api/auth/register`（利用者の新規登録 `{ name, birthDate }`。作成されるのは常に一般利用者。同じ名前・生年月日は409 `Already registered`。名前は空白・全角半角の違いを吸収して照合）
 - `POST /api/auth/customer-login`（利用者のログイン `{ name, birthDate }`。不一致は401 `Invalid customer credentials`）
-- `POST /api/auth/login`（`portal`: `user` / `staff` / `admin` を付けると、その画面に合わない役割のアカウントは 403 `Wrong login page`。管理者は店員画面からも入れる）
+- `POST /api/auth/login`（`portal`: `user` / `staff` / `admin` を付けると、その画面に合わない役割のアカウントは 403 `Wrong login page`。管理者も店員画面からは入れない）
 - `GET /api/stores`
 - `GET /api/stores/:storeId/seats`
 - `GET /api/sessions/current`（自分の利用中セッションと制限時間）
@@ -98,10 +98,10 @@ User 1---* Notification
 - `POST /api/sessions/:id/leave`
 - `POST /api/sessions/:id/return`
 - `POST /api/sessions/:id/end`
-- `POST /api/staff/sessions/:id/force-end`
-- `GET /api/staff/dashboard`
-- `GET /api/staff/stores/:storeId/seats`（席ごとの利用中セッション・利用者名・制限時間、STAFF/ADMIN）
-- `GET /api/staff/stores/:storeId/entry-qr`（店頭QR用トークン・受付時間・店舗Wi-Fi設定・この端末の接続元IP、STAFF/ADMIN）
+- `POST /api/staff/sessions/:id/force-end`（STAFF のみ）
+- `GET /api/staff/dashboard`（STAFF のみ）
+- `GET /api/staff/stores/:storeId/seats`（席ごとの利用中セッション・利用者名・制限時間、STAFF のみ）
+- `GET /api/admin/stores/:storeId/entry-settings`（受付時間・店舗Wi-Fi設定・この端末の接続元IP、ADMIN）
 - `PUT /api/admin/stores/:storeId/entry-settings`（受付時間・店舗Wi-Fiの変更、ADMIN）
 - 管理者コンソール（すべて ADMIN）
   - `POST /api/admin/stores` / `PATCH /api/admin/stores/:storeId` / `DELETE /api/admin/stores/:storeId`（席が残っている店舗は削除不可）
@@ -131,7 +131,7 @@ User 1---* Notification
 3. 店舗Wi-Fiからの接続（`Not on store Wi-Fi`）。管理者が登録した店舗Wi-Fi（`WifiNetwork`: 名前 + 接続元IP/CIDR）のうち、その店舗に選ばれたもの（`Store.wifiNetworks`）のどれかに接続元IPが含まれるか。Wi-Fiが選ばれていない店舗は全員拒否（`Store Wi-Fi not configured`）。
    - ブラウザからはWi-Fi名（SSID）を取得できないため、店舗回線のグローバルIP（固定IP）で判定する。IPv6を使う回線はIPv6プレフィックスも登録する。
    - リバースプロキシ/ロードバランサの背後で動かす場合は `TRUST_PROXY`（例 `1`）を設定する。設定しないと全員がプロキシのIPに見える。
-- 管理画面「Wi-Fi」でWi-Fiを登録・編集（そのWi-Fiにつないだ端末から「この端末の接続元IPを追加」で登録できる）。店員画面「入店設定」で店舗ごとに使うWi-Fiを選ぶ（変更は ADMIN のみ）。
+- 管理画面「Wi-Fi」でWi-Fiを登録・編集（そのWi-Fiにつないだ端末から「この端末の接続元IPを追加」で登録できる）。管理画面「入店設定」で店舗ごとに使うWi-Fiを選ぶ。
 - seed は開発用Wi-Fi「開発用（localhost/LAN）」（127.0.0.1, ::1, 10/8, 172.16/12, 192.168/16）を登録し、デモ店舗に選択する。
 - API: `GET/POST /api/admin/wifi`、`PATCH/DELETE /api/admin/wifi/:id`、`PUT /api/admin/stores/:id/entry-settings`（`{ entryOpenTime, entryCloseTime, wifiIds }`）。
 
@@ -150,8 +150,9 @@ User 1---* Notification
   - 未ログインで `/staff/...` や `/admin/...` を開くと、それぞれのログイン画面へ案内する
   - 店員・管理者は利用者画面（座席・スタンプ・履歴）を使わない。利用者は店員・管理画面を開けない
 - 利用者: ログイン/新規登録、ホーム、スタンプ、履歴
-- 店員: 座席モニター（リアルタイム座席マップ・残り時間・強制解放）、入店QR表示（印刷可）
-- 管理者: 管理者コンソール（店舗・座席の配置編集、アカウント管理）
+- 店員: 座席モニター（リアルタイム座席マップ・残り時間・強制解放）のみ
+- 店員画面と管理者画面は完全に分かれている。管理者アカウントは店員画面・店員用APIを使えず、店員アカウントは管理画面・管理用APIを使えない
+- 管理者: 管理者コンソール（店舗・座席の配置編集、席QR印刷、入店設定、Wi-Fi、アカウント管理）
 
 ## 12. 画面遷移図
 ```text

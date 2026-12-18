@@ -3,9 +3,9 @@ import QRCode from 'qrcode';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
 import { SEAT_TYPE_LABEL, type SeatType } from '../../types';
-import { StorePicker } from '../staff/StorePicker';
-import { useStaffStore } from '../staff/staffStore';
-import { formatEntryHours, type EntryInfo } from '../staff/entryInfo';
+import { StorePicker } from '../../shared/StorePicker';
+import { ADMIN_STORE_KEY, useStoreSelection } from '../../shared/storeSelection';
+import { formatEntryHours, type EntryInfo } from './entryInfo';
 
 /**
  * Builds the URL customers open by scanning a seat's QR code (see entryToken.ts).
@@ -22,7 +22,7 @@ type SeatQr = { id: string; code: string; type: SeatType; url: string; image: st
 
 /** One QR code per seat (admin only). Print them and stick each on its seat; customers scan the one on their seat. */
 export function SeatQr() {
-  const { stores, store, storeId, setStoreId, error: storeError } = useStaffStore();
+  const { stores, store, storeId, setStoreId, error: storeError } = useStoreSelection(ADMIN_STORE_KEY);
   const [qr, setQr] = useState<{ storeId: string; seats: SeatQr[]; info: EntryInfo } | null>(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState('');
@@ -86,7 +86,7 @@ export function SeatQr() {
             <p className="muted small">
               受付時間: {formatEntryHours(current.info)}／店舗Wi-Fi:{' '}
               {current.info.wifiNetworks.length ? current.info.wifiNetworks.map((w) => w.name).join('、') : '未設定'}（
-              <Link to="/staff/entry-settings">入店設定</Link>）
+              <Link to="/admin/entry-settings">入店設定</Link>）
             </p>
           </div>
         ) : null}

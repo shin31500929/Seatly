@@ -1,6 +1,6 @@
 import type { SeatType } from '../../types';
 
-/** GET /api/staff/stores/:id/entry-qr と PUT /api/admin/stores/:id/entry-settings の応答 */
+/** GET/PUT /api/admin/stores/:id/entry-settings の応答 */
 export type EntryInfo = {
   storeId: string;
   /** GET /api/admin/stores/:id/seat-qr only: one QR token per seat */

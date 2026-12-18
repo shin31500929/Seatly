@@ -1,20 +1,11 @@
-import { NavLink, Route, Routes } from 'react-router-dom';
-import { EntrySettings } from './EntrySettings';
+import { Route, Routes } from 'react-router-dom';
 import { SeatMonitor } from './SeatMonitor';
 
+/** 店員画面: 座席モニター（店舗の設定は管理者コンソールで行う）。 */
 export function Staff() {
   return (
-    <>
-      <nav className="subtabs" aria-label="店員メニュー">
-        <NavLink to="/staff" end>
-          座席モニター
-        </NavLink>
-        <NavLink to="/staff/entry-settings">入店設定</NavLink>
-      </nav>
-      <Routes>
-        <Route index element={<SeatMonitor />} />
-        <Route path="entry-settings" element={<EntrySettings />} />
-      </Routes>
-    </>
+    <Routes>
+      <Route index element={<SeatMonitor />} />
+    </Routes>
   );
 }

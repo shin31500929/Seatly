@@ -127,7 +127,7 @@ app.post('/api/auth/customer-login', authLimiter, async (req, res) => {
 
 const PORTAL_ROLES: Record<'user' | 'staff' | 'admin', Role[]> = {
   user: [Role.USER],
-  staff: [Role.STAFF, Role.ADMIN],
+  staff: [Role.STAFF],
   admin: [Role.ADMIN],
 };
 
@@ -421,7 +421,7 @@ app.post('/api/sessions/:sessionId/end', requireAuth, async (req, res) => {
   res.json({ ...result.session, stamp: result.stamp });
 });
 
-app.post('/api/staff/sessions/:sessionId/force-end', requireAuth, requireRole(Role.STAFF, Role.ADMIN), async (req, res) => {
+app.post('/api/staff/sessions/:sessionId/force-end', requireAuth, requireRole(Role.STAFF), async (req, res) => {
   const result = await finishSession(String(req.params.sessionId), 'staff');
   if (!result) {
     res.status(404).json({ message: 'Session not found' });
@@ -431,7 +431,7 @@ app.post('/api/staff/sessions/:sessionId/force-end', requireAuth, requireRole(Ro
 });
 
 // 店員用の座席一覧：各席の利用中セッション（強制解放に必要なID・経過時間・利用者名）を含める
-app.get('/api/staff/stores/:storeId/seats', requireAuth, requireRole(Role.STAFF, Role.ADMIN), async (req, res) => {
+app.get('/api/staff/stores/:storeId/seats', requireAuth, requireRole(Role.STAFF), async (req, res) => {
   const storeId = String(req.params.storeId);
   const store = await prisma.store.findUnique({ where: { id: storeId } });
   if (!store) {
@@ -473,7 +473,7 @@ app.get('/api/staff/stores/:storeId/seats', requireAuth, requireRole(Role.STAFF,
   });
 });
 
-app.get('/api/staff/dashboard', requireAuth, requireRole(Role.STAFF, Role.ADMIN), async (_req, res) => {
+app.get('/api/staff/dashboard', requireAuth, requireRole(Role.STAFF), async (_req, res) => {
   const sessions = await prisma.session.findMany({
     where: { state: { in: [SessionState.ACTIVE, SessionState.AWAY] } },
     include: { seat: true },
@@ -497,7 +497,7 @@ app.get('/api/staff/dashboard', requireAuth, requireRole(Role.STAFF, Role.ADMIN)
   });
 });
 
-app.get('/api/staff/stores/:storeId/entry-qr', requireAuth, requireRole(Role.STAFF, Role.ADMIN), async (req, res) => {
+app.get('/api/admin/stores/:storeId/entry-settings', requireAuth, requireRole(Role.ADMIN), async (req, res) => {
   const storeId = String(req.params.storeId);
   const store = await prisma.store.findUnique({ where: { id: storeId }, include: { wifiNetworks: true } });
   if (!store) {

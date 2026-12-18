@@ -5,9 +5,9 @@ import type { Seat, SeatType, Store } from '../../types';
 import { SEAT_STATE_LABEL, SEAT_TYPE_LABEL } from '../../types';
 import { SeatMap } from '../SeatMap';
 import { FloorEditor, type Layout } from './FloorEditor';
-import { StorePicker } from '../staff/StorePicker';
+import { StorePicker } from '../../shared/StorePicker';
+import { ADMIN_STORE_KEY as STORE_KEY } from '../../shared/storeSelection';
 
-const STORE_KEY = 'seatly.staffStore';
 const NEW_ID = '__new__';
 const STEP = 10;
 const SEAT_SIZE = 44;

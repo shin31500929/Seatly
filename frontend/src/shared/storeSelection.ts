@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api } from '../../api';
-import type { Store } from '../../types';
+import { api } from '../api';
+import type { Store } from '../types';
 
-const KEY = 'seatly.staffStore';
+/** 店員画面で選んでいる店舗（この端末が担当する店舗） */
+export const STAFF_STORE_KEY = 'seatly.staffStore';
+/** 管理者コンソールで選んでいる店舗（店員画面とは別に覚える） */
+export const ADMIN_STORE_KEY = 'seatly.adminStore';
 
-/** Loads the store list and remembers which store this staff device is looking after. */
-export function useStaffStore() {
+/** Loads the store list and remembers (under `key`) which store is selected on this device. */
+export function useStoreSelection(key: string) {
   const [stores, setStores] = useState<Store[]>([]);
-  const [storeId, setStoreIdState] = useState(() => localStorage.getItem(KEY) ?? '');
+  const [storeId, setStoreIdState] = useState(() => localStorage.getItem(key) ?? '');
   const [error, setError] = useState('');
 
   const reload = useCallback(() => {
@@ -22,7 +25,7 @@ export function useStaffStore() {
   useEffect(reload, [reload]);
 
   function setStoreId(id: string) {
-    localStorage.setItem(KEY, id);
+    localStorage.setItem(key, id);
     setStoreIdState(id);
   }
 
