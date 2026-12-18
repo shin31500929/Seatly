@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
+import { Link } from 'react-router-dom';
 import { api } from '../../api';
+import { SEAT_TYPE_LABEL, type SeatType } from '../../types';
 import { StorePicker } from './StorePicker';
 import { useStaffStore } from './staffStore';
 import { formatEntryHours, type EntryInfo } from './entryInfo';
-import { Link } from 'react-router-dom';
 
 /**
- * Builds the URL customers open by scanning the in-store QR code (see entryToken.ts).
+ * Builds the URL customers open by scanning a seat's QR code (see entryToken.ts).
  * Set VITE_PUBLIC_URL when staff open this page on an address customers can't reach (e.g. localhost).
  */
 function entryUrl(token: string): string {
@@ -17,21 +18,29 @@ function entryUrl(token: string): string {
   return url.toString();
 }
 
+type SeatQr = { id: string; code: string; type: SeatType; url: string; image: string };
+
+/** One QR code per seat. Staff print them and stick each on its seat; customers scan the one on their seat. */
 export function EntryQr() {
   const { stores, store, storeId, setStoreId, error: storeError } = useStaffStore();
-  const [qr, setQr] = useState<{ storeId: string; url: string; image: string; info: EntryInfo } | null>(null);
+  const [qr, setQr] = useState<{ storeId: string; seats: SeatQr[]; info: EntryInfo } | null>(null);
   const [error, setError] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState('');
 
   useEffect(() => {
     if (!storeId) return;
     let alive = true;
     setError('');
-    api<EntryInfo & { token: string }>(`/api/staff/stores/${storeId}/entry-qr`)
+    api<EntryInfo>(`/api/staff/stores/${storeId}/entry-qr`)
       .then(async (info) => {
-        const url = entryUrl(info.token);
-        const image = await QRCode.toDataURL(url, { width: 640, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#2f2a25' } });
-        if (alive) setQr({ storeId, url, image, info });
+        const seats = await Promise.all(
+          (info.seats ?? []).map(async (seat) => {
+            const url = entryUrl(seat.token);
+            const image = await QRCode.toDataURL(url, { width: 480, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#2f2a25' } });
+            return { id: seat.id, code: seat.code, type: seat.type, url, image };
+          }),
+        );
+        if (alive) setQr({ storeId, seats, info });
       })
       .catch((err: Error) => alive && setError(err.message));
     return () => {
@@ -39,14 +48,13 @@ export function EntryQr() {
     };
   }, [storeId]);
 
-  async function copy() {
-    if (!qr) return;
+  async function copy(seat: SeatQr) {
     try {
-      await navigator.clipboard.writeText(qr.url);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      await navigator.clipboard.writeText(seat.url);
+      setCopied(seat.id);
+      setTimeout(() => setCopied(''), 2000);
     } catch {
-      setError('コピーできませんでした。URLを長押しして選択してください。');
+      setError('コピーできませんでした。');
     }
   }
 
@@ -63,39 +71,51 @@ export function EntryQr() {
       <section className="card entry-qr">
         <div className="row between no-print">
           <StorePicker stores={stores} storeId={storeId} onChange={setStoreId} />
-          {current ? (
+          {current?.seats.length ? (
             <button className="btn" onClick={() => window.print()}>
-              印刷する
+              すべて印刷
             </button>
           ) : null}
         </div>
-        {current && store ? (
-          <div className="qr-poster">
-            <p className="qr-store">{store.name}</p>
-            <h2>席のご利用はこちら</h2>
-            <img src={current.image} alt={`${store.name} の入店用QRコード`} className="qr-image" />
-            <p>
-              <strong>店舗のWi-Fiに接続した状態で</strong>スマートフォンのカメラで読み取り、Seatlyにログインしてお好きな空席をお選びください。
-            </p>
-            {current.info.entryOpenTime ? <p className="qr-hours">受付時間 {formatEntryHours(current.info)}</p> : null}
-            <p className="muted small">ご利用は最大2時間、離席は30分までです。</p>
-          </div>
-        ) : !shownError ? (
-          <p className="muted">QRコードを作成中…</p>
-        ) : null}
         {current ? (
-          <div className="no-print qr-url">
-            <p className="muted small">QRコードの読み取り先URL</p>
-            <code>{current.url}</code>
-            <button className="link" onClick={() => void copy()}>
-              {copied ? 'コピーしました' : 'URLをコピー'}
-            </button>
+          <div className="no-print">
             <p className="muted small">
-              このQRコードは店舗ごとに固定です。店舗Wi-Fiに接続していないと利用開始できないため、写真で持ち出されても店外からは使えません。
-              受付時間: {formatEntryHours(current.info)}／店舗Wi-Fi: {current.info.wifiNetworks.length ? current.info.wifiNetworks.map((w) => w.name).join('、') : '未設定'}（
+              席ごとのQRコードです。印刷して、それぞれの席に貼ってください。お客様は自分の席のQRコードを読み取って利用を始めます（席は地図から選べません）。
+              QRコードは席ごとに固定で、店舗Wi-Fiに接続していないと利用開始できないため、写真で持ち出されても店外からは使えません。
+            </p>
+            <p className="muted small">
+              受付時間: {formatEntryHours(current.info)}／店舗Wi-Fi:{' '}
+              {current.info.wifiNetworks.length ? current.info.wifiNetworks.map((w) => w.name).join('、') : '未設定'}（
               <Link to="/staff/entry-settings">入店設定</Link>）
             </p>
           </div>
+        ) : null}
+        {current && store ? (
+          current.seats.length ? (
+            <div className="seat-qr-grid">
+              {current.seats.map((seat) => (
+                <div key={seat.id} className="seat-qr">
+                  <p className="qr-store">{store.name}</p>
+                  <p className="seat-qr-code">{seat.code}</p>
+                  <img src={seat.image} alt={`${seat.code} のQRコード`} className="qr-image" />
+                  <p className="small">
+                    <strong>店舗のWi-Fiに接続して</strong>読み取ると、この席の利用を始められます。
+                  </p>
+                  <p className="muted small">
+                    {SEAT_TYPE_LABEL[seat.type]}・最大2時間・離席30分まで
+                    {current.info.entryOpenTime ? `・受付 ${formatEntryHours(current.info)}` : ''}
+                  </p>
+                  <button className="link no-print" onClick={() => void copy(seat)}>
+                    {copied === seat.id ? 'コピーしました' : 'URLをコピー'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="muted">この店舗には席が登録されていません。管理画面で席を追加してください。</p>
+          )
+        ) : !shownError ? (
+          <p className="muted">QRコードを作成中…</p>
         ) : null}
       </section>
     </>

@@ -1,7 +1,7 @@
 const KEY = 'seatly.entry';
 
 /**
- * The in-store QR code opens the app with `?entry=<token>`. Keep the token for this
+ * Each seat has its own QR code; scanning it opens the app with `?entry=<token>`. Keep the token for this
  * browser session and strip it from the address bar so it isn't shared by accident.
  */
 export function captureEntryTokenFromUrl(): void {
@@ -15,8 +15,4 @@ export function captureEntryTokenFromUrl(): void {
 
 export function getEntryToken(): string {
   return sessionStorage.getItem(KEY) ?? '';
-}
-
-export function saveEntryToken(token: string): void {
-  sessionStorage.setItem(KEY, token);
 }

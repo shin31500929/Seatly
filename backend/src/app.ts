@@ -13,7 +13,8 @@ import {
   checkEntry,
   checkStoreWifi,
   storeEntrySettings,
-  createStoreQrToken,
+  createSeatQrToken,
+  seatIdFromQrToken,
   isOnStoreNetwork,
   isValidTime,
   normalizeIp,
@@ -208,6 +209,22 @@ app.get('/api/sessions/current', requireAuth, async (req, res) => {
   });
 });
 
+/**
+ * 席のQRコードを読み取ったあと、どの店舗のどの席かを返す（画面でその席の利用開始シートを開く）。
+ * 署名だけを確かめる。店舗Wi-Fi・受付時間は利用開始のときにサーバーで確認する。
+ */
+app.post('/api/entry/seat', requireAuth, async (req, res) => {
+  const parsed = z.object({ entryToken: z.string().min(1).max(200) }).safeParse(req.body);
+  const seatId = parsed.success ? seatIdFromQrToken(parsed.data.entryToken) : null;
+  const seat = seatId ? await prisma.seat.findUnique({ where: { id: seatId }, include: { store: { select: { id: true, name: true } } } }) : null;
+  if (!seat) {
+    res.status(404).json({ message: 'Unknown seat QR code' });
+    return;
+  }
+  const { store, ...rest } = seat;
+  res.json({ storeId: store.id, storeName: store.name, seat: { ...rest, color: seatColor(seat.state) } });
+});
+
 app.post('/api/sessions/start', requireAuth, async (req, res) => {
   const parsed = startSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -225,6 +242,7 @@ app.post('/api/sessions/start', requireAuth, async (req, res) => {
   const entry = await checkEntry({
     method: parsed.data.entryMethod,
     token: parsed.data.entryToken,
+    seatId: seat.id,
     store: storeEntrySettings(store),
     clientIp: req.ip,
   });
@@ -479,7 +497,12 @@ app.get('/api/staff/stores/:storeId/entry-qr', requireAuth, requireRole(Role.STA
     res.status(404).json({ message: 'Store not found' });
     return;
   }
-  res.json({ storeId: store.id, token: createStoreQrToken(store.id), ...entrySettingsPayload(store, req.ip) });
+  const seats = await prisma.seat.findMany({ where: { storeId }, orderBy: { code: 'asc' } });
+  res.json({
+    storeId: store.id,
+    seats: seats.map((s) => ({ id: s.id, code: s.code, type: s.type, token: createSeatQrToken(s.id) })),
+    ...entrySettingsPayload(store, req.ip),
+  });
 });
 
 function entrySettingsPayload(

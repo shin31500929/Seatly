@@ -7,7 +7,7 @@ vi.mock('../socket.js', () => ({ getSocket: () => ({ emit: vi.fn(), to: () => ({
 const { prisma } = await import('../lib/prisma.js');
 const { app } = await import('../app.js');
 const { signJwt } = await import('../auth.js');
-const { createStoreQrToken } = await import('../entryAuth.js');
+const { createSeatQrToken } = await import('../entryAuth.js');
 
 async function setup() {
   await prisma.notification.deleteMany();
@@ -39,7 +39,7 @@ async function setup() {
   const started = await request(app)
     .post('/api/sessions/start')
     .set('Authorization', `Bearer ${customerToken}`)
-    .send({ storeId: store.id, seatId: a1.id, peopleCount: 2, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createStoreQrToken(store.id) })
+    .send({ storeId: store.id, seatId: a1.id, peopleCount: 2, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createSeatQrToken(a1.id) })
     .expect(201);
 
   return { store, a1, a2, customerToken, staffToken, adminToken, sessionId: started.body.id as string };
@@ -51,9 +51,12 @@ beforeEach(async () => {
 });
 
 describe('staff routes', () => {
-  it('shows staff the entry QR with the store entry settings and their own connection', async () => {
+  it('gives staff one QR per seat of the store, with the store entry settings and their own connection', async () => {
     const res = await request(app).get(`/api/staff/stores/${ctx.store.id}/entry-qr`).set('Authorization', `Bearer ${ctx.staffToken}`).expect(200);
-    expect(res.body.token).toBe(createStoreQrToken(ctx.store.id));
+    expect(res.body.seats).toEqual([
+      { id: ctx.a1.id, code: 'A1', type: 'COUNTER', token: createSeatQrToken(ctx.a1.id) },
+      { id: ctx.a2.id, code: 'A2', type: 'COUNTER', token: createSeatQrToken(ctx.a2.id) },
+    ]);
     expect(res.body.wifiNetworks).toEqual([{ id: expect.any(String), name: 'テストWi-Fi' }]);
     expect(res.body.entryOpenTime).toBeNull();
     expect(res.body.clientWifiName).toBe('テストWi-Fi');

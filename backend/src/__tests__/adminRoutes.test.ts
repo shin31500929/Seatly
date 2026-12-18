@@ -9,7 +9,7 @@ vi.mock('../socket.js', () => ({ getSocket: () => ({ emit, to: () => ({ emit }) 
 const { prisma } = await import('../lib/prisma.js');
 const { app } = await import('../app.js');
 const { signJwt } = await import('../auth.js');
-const { createStoreQrToken } = await import('../entryAuth.js');
+const { createSeatQrToken } = await import('../entryAuth.js');
 
 async function reset() {
   await prisma.notification.deleteMany();
@@ -181,7 +181,7 @@ describe('admin: stores and seats', () => {
     const started = await request(app)
       .post('/api/sessions/start')
       .set(as(ctx.customer.token))
-      .send({ storeId: ctx.store.id, seatId: ctx.seat.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createStoreQrToken(ctx.store.id) })
+      .send({ storeId: ctx.store.id, seatId: ctx.seat.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createSeatQrToken(ctx.seat.id) })
       .expect(201);
     await request(app).delete(`/api/admin/seats/${ctx.seat.id}`).set(as(ctx.admin.token)).expect(409);
 

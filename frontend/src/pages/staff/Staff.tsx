@@ -10,7 +10,7 @@ export function Staff() {
         <NavLink to="/staff" end>
           座席モニター
         </NavLink>
-        <NavLink to="/staff/qr">入店QR</NavLink>
+        <NavLink to="/staff/qr">席QR</NavLink>
         <NavLink to="/staff/entry-settings">入店設定</NavLink>
       </nav>
       <Routes>

@@ -7,7 +7,7 @@ vi.mock('../socket.js', () => ({ getSocket: () => ({ emit: vi.fn(), to: () => ({
 const { prisma } = await import('../lib/prisma.js');
 const { app } = await import('../app.js');
 const { signJwt } = await import('../auth.js');
-const { createStoreQrToken } = await import('../entryAuth.js');
+const { createSeatQrToken } = await import('../entryAuth.js');
 
 async function setup() {
   await prisma.notification.deleteMany();
@@ -28,7 +28,7 @@ async function setup() {
     ['r1', 'r2'].map((n) => prisma.user.create({ data: { email: `${n}@test.local`, passwordHash: 'x', name: n } })),
   );
   const tokens = users.map((u) => signJwt({ id: u.id, role: Role.USER, email: u.email, name: u.name }));
-  const body = { storeId: store.id, seatId: seat.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createStoreQrToken(store.id) };
+  const body = { storeId: store.id, seatId: seat.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createSeatQrToken(seat.id) };
   return { store, seat, tokens, body };
 }
 
@@ -159,5 +159,31 @@ describe('session routes', () => {
     await request(app).post(`/api/sessions/${id}/leave`).set('Authorization', `Bearer ${ctx.tokens[0]}`).expect(200);
     await request(app).post(`/api/sessions/${id}/return`).set('Authorization', `Bearer ${ctx.tokens[0]}`).expect(200);
     expect((await prisma.seat.findUniqueOrThrow({ where: { id: ctx.seat.id } })).state).toBe(SeatState.IN_USE);
+  });
+});
+
+describe('seat QR codes', () => {
+  it("tells the app which seat a scanned QR belongs to", async () => {
+    const res = await request(app)
+      .post('/api/entry/seat')
+      .set('Authorization', `Bearer ${ctx.tokens[0]}`)
+      .send({ entryToken: createSeatQrToken(ctx.seat.id) })
+      .expect(200);
+    expect(res.body).toMatchObject({ storeId: ctx.store.id, storeName: 'テスト店', seat: { id: ctx.seat.id, code: 'A1', state: 'VACANT' } });
+
+    await request(app).post('/api/entry/seat').set('Authorization', `Bearer ${ctx.tokens[0]}`).send({ entryToken: 'seat:' + ctx.seat.id }).expect(404);
+    await request(app).post('/api/entry/seat').set('Authorization', `Bearer ${ctx.tokens[0]}`).send({ entryToken: createSeatQrToken('gone') }).expect(404);
+    await request(app).post('/api/entry/seat').send({ entryToken: createSeatQrToken(ctx.seat.id) }).expect(401);
+  });
+
+  it("only starts on the seat whose QR was scanned", async () => {
+    const other = await prisma.seat.create({ data: { storeId: ctx.store.id, code: 'A2', type: SeatType.COUNTER, x: 50, y: 0 } });
+    const res = await request(app)
+      .post('/api/sessions/start')
+      .set('Authorization', `Bearer ${ctx.tokens[0]}`)
+      .send({ ...ctx.body, seatId: other.id })
+      .expect(403);
+    expect(res.body.message).toBe('Entry authentication failed');
+    await request(app).post('/api/sessions/start').set('Authorization', `Bearer ${ctx.tokens[0]}`).send(ctx.body).expect(201);
   });
 });

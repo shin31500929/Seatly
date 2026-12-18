@@ -96,7 +96,7 @@ export function EntrySettings() {
           <>
             <section>
               <h3>QRの受付時間</h3>
-              <p className="muted small">この時間内にだけ、店内QRから席の利用を開始できます。営業時間に合わせて設定してください。</p>
+              <p className="muted small">この時間内にだけ、席のQRコードから利用を開始できます。営業時間に合わせて設定してください。</p>
               {canEdit ? (
                 <>
                   <label className="check">

@@ -3,7 +3,8 @@ import { EntryMethod } from '@prisma/client';
 import {
   QrAuthenticator,
   checkEntry,
-  createStoreQrToken,
+  createSeatQrToken,
+  seatIdFromQrToken,
   isOnStoreNetwork,
   isValidNetwork,
   isWithinEntryHours,
@@ -12,41 +13,44 @@ import {
 
 const secret = 'test-secret';
 const qr = new QrAuthenticator(secret);
-const ctx = { storeId: 'default-store' };
+const ctx = { storeId: 'default-store', seatId: 'seat-1' };
 
-describe('QR entry authentication', () => {
-  it('accepts a signed token for the same store', async () => {
-    const token = createStoreQrToken('default-store', secret);
+describe('seat QR entry authentication', () => {
+  it('accepts a signed token for the seat being claimed', async () => {
+    const token = createSeatQrToken('seat-1', secret);
+    expect(token).toMatch(/^seat:seat-1:[0-9a-f]{64}$/);
     expect(await qr.verify(token, ctx)).toBe(true);
+    expect(seatIdFromQrToken(token, secret)).toBe('seat-1');
   });
 
-  it('rejects any bare "store:" prefix', async () => {
-    expect(await qr.verify('store:', ctx)).toBe(false);
-    expect(await qr.verify('store:default-store', ctx)).toBe(false);
-    expect(await qr.verify('store:anything', ctx)).toBe(false);
-  });
-
-  it('rejects a valid token for a different store', async () => {
-    const token = createStoreQrToken('other-store', secret);
+  it("rejects another seat's QR, even in the same store", async () => {
+    const token = createSeatQrToken('seat-2', secret);
     expect(await qr.verify(token, ctx)).toBe(false);
+  });
+
+  it('rejects old store-wide QR codes and bare prefixes', async () => {
+    expect(await qr.verify('store:default-store:' + 'a'.repeat(64), ctx)).toBe(false);
+    expect(await qr.verify('seat:', ctx)).toBe(false);
+    expect(await qr.verify('seat:seat-1', ctx)).toBe(false);
   });
 
   it('rejects a token signed with another secret', async () => {
-    const token = createStoreQrToken('default-store', 'wrong-secret');
+    const token = createSeatQrToken('seat-1', 'wrong-secret');
     expect(await qr.verify(token, ctx)).toBe(false);
+    expect(seatIdFromQrToken(token, secret)).toBeNull();
   });
 
   it('rejects tampered or malformed signatures', async () => {
-    const token = createStoreQrToken('default-store', secret);
+    const token = createSeatQrToken('seat-1', secret);
     const flipped = token.slice(0, -1) + (token.endsWith('0') ? '1' : '0');
     expect(await qr.verify(flipped, ctx)).toBe(false);
     expect(await qr.verify(`${token}:extra`, ctx)).toBe(false);
-    expect(await qr.verify('store:default-store:abc', ctx)).toBe(false);
+    expect(await qr.verify('seat:seat-1:abc', ctx)).toBe(false);
   });
 
-  it('verifyEntry routes QR tokens through store validation', async () => {
-    expect(await verifyEntry(EntryMethod.QR, createStoreQrToken('default-store'), ctx)).toBe(true);
-    expect(await verifyEntry(EntryMethod.QR, 'store:default-store', ctx)).toBe(false);
+  it('verifyEntry routes QR tokens through seat validation', async () => {
+    expect(await verifyEntry(EntryMethod.QR, createSeatQrToken('seat-1'), ctx)).toBe(true);
+    expect(await verifyEntry(EntryMethod.QR, 'seat:seat-1', ctx)).toBe(false);
   });
 });
 
@@ -109,15 +113,16 @@ describe('store Wi-Fi network check', () => {
 describe('checkEntry', () => {
   const store = { id: 'default-store', entryOpenTime: '07:00', entryCloseTime: '22:00', entryNetworks: '203.0.113.5' };
   const noon = new Date('2026-12-14T12:00:00+09:00');
-  const token = createStoreQrToken('default-store');
-  const base = { method: EntryMethod.QR, token, store, clientIp: '203.0.113.5', now: noon };
+  const token = createSeatQrToken('seat-1');
+  const base = { method: EntryMethod.QR, token, seatId: 'seat-1', store, clientIp: '203.0.113.5', now: noon };
 
   it('passes with a valid QR, within hours, on the store Wi-Fi', async () => {
     expect(await checkEntry(base)).toBe('ok');
   });
 
   it('reports why check-in was refused', async () => {
-    expect(await checkEntry({ ...base, token: 'store:default-store' })).toBe('invalid');
+    expect(await checkEntry({ ...base, token: 'seat:seat-1' })).toBe('invalid');
+    expect(await checkEntry({ ...base, seatId: 'seat-2' })).toBe('invalid');
     expect(await checkEntry({ ...base, now: new Date('2026-12-14T23:00:00+09:00') })).toBe('outside_hours');
     expect(await checkEntry({ ...base, store: { ...store, entryNetworks: '' } })).toBe('wifi_not_configured');
     expect(await checkEntry({ ...base, clientIp: '192.0.2.1' })).toBe('not_on_store_wifi');

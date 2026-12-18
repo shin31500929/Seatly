@@ -5,6 +5,8 @@ import { config } from './config.js';
 
 export interface EntryContext {
   storeId: string;
+  /** 利用を始めようとしている席。席のQRコードはこの席でしか使えない。 */
+  seatId: string;
 }
 
 export interface EntryAuthenticator {
@@ -12,19 +14,28 @@ export interface EntryAuthenticator {
   verify(token: string, context: EntryContext): Promise<boolean>;
 }
 
-const QR_PREFIX = 'store';
+const QR_PREFIX = 'seat';
 
-function signStoreId(storeId: string, secret: string): string {
-  return createHmac('sha256', secret).update(`${QR_PREFIX}:${storeId}`).digest('hex');
+function signSeatId(seatId: string, secret: string): string {
+  return createHmac('sha256', secret).update(`${QR_PREFIX}:${seatId}`).digest('hex');
 }
 
 /**
- * Builds the token printed as the in-store QR code: `store:<storeId>:<hmac>`.
- * The signature ties the token to one store, so a guessed or copied token
- * for another store is rejected.
+ * 各席に貼るQRコードのトークン: `seat:<seatId>:<hmac>`。
+ * 署名で席を1つに固定するので、推測したり別の席のQRを書き換えたりしたトークンは通らない。
  */
-export function createStoreQrToken(storeId: string, secret = config.entryQrSecret): string {
-  return `${QR_PREFIX}:${storeId}:${signStoreId(storeId, secret)}`;
+export function createSeatQrToken(seatId: string, secret = config.entryQrSecret): string {
+  return `${QR_PREFIX}:${seatId}:${signSeatId(seatId, secret)}`;
+}
+
+/** 署名が正しければ席IDを返す（席が実在するか・どの店舗かは呼び出し側でDBを見る）。 */
+export function seatIdFromQrToken(token: string, secret = config.entryQrSecret): string | null {
+  const parts = token.split(':');
+  if (parts.length !== 3) return null;
+  const [prefix, seatId, signature] = parts;
+  if (prefix !== QR_PREFIX || !seatId || !/^[0-9a-f]{64}$/.test(signature)) return null;
+  const expected = Buffer.from(signSeatId(seatId, secret), 'hex');
+  return timingSafeEqual(expected, Buffer.from(signature, 'hex')) ? seatId : null;
 }
 
 export class QrAuthenticator implements EntryAuthenticator {
@@ -35,18 +46,11 @@ export class QrAuthenticator implements EntryAuthenticator {
   }
 
   async verify(token: string, context: EntryContext): Promise<boolean> {
-    const parts = token.split(':');
-    if (parts.length !== 3) return false;
-    const [prefix, storeId, signature] = parts;
-    if (prefix !== QR_PREFIX || storeId !== context.storeId) return false;
-    if (!/^[0-9a-f]{64}$/.test(signature)) return false;
-
-    const expected = Buffer.from(signStoreId(storeId, this.secret), 'hex');
-    return timingSafeEqual(expected, Buffer.from(signature, 'hex'));
+    return seatIdFromQrToken(token, this.secret) === context.seatId;
   }
 }
 
-// 入店認証は当面QRのみ（Wi-Fiは「QR + 店舗Wi-Fi接続中」の条件として checkEntry で確認する）。
+// 入店認証は当面QRのみ（席のQR + 店舗Wi-Fi接続中を checkEntry で確認する）。
 // WIFI・GPS を entryMethod に指定したチェックインはすべて拒否する。
 const authenticators: EntryAuthenticator[] = [new QrAuthenticator()];
 
@@ -164,15 +168,16 @@ export interface StoreEntrySettings {
 
 export type EntryResult = 'ok' | 'invalid' | 'outside_hours' | 'wifi_not_configured' | 'not_on_store_wifi';
 
-/** チェックイン可否: 正しい店内QR + 受付時間内 + 店舗Wi-Fiから接続中。 */
+/** チェックイン可否: その席のQR + 受付時間内 + 店舗Wi-Fiから接続中。 */
 export async function checkEntry(input: {
   method: EntryMethod;
   token: string;
+  seatId: string;
   store: StoreEntrySettings;
   clientIp: string | undefined;
   now?: Date;
 }): Promise<EntryResult> {
-  if (!(await verifyEntry(input.method, input.token, { storeId: input.store.id }))) return 'invalid';
+  if (!(await verifyEntry(input.method, input.token, { storeId: input.store.id, seatId: input.seatId }))) return 'invalid';
   if (!isWithinEntryHours(input.store.entryOpenTime, input.store.entryCloseTime, input.now ?? new Date())) {
     return 'outside_hours';
   }

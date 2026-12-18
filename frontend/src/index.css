@@ -734,33 +734,15 @@ select {
 }
 
 /* Entry QR poster */
-.qr-poster {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 8px;
-  padding: 8px 0;
-}
-
 .qr-store {
   font-weight: 700;
   color: var(--brown);
-}
-
-.qr-poster h2 {
-  font-size: 24px;
 }
 
 .qr-image {
   width: min(100%, 320px);
   aspect-ratio: 1;
   image-rendering: pixelated;
-}
-
-.qr-hours {
-  font-weight: 700;
-  color: var(--brown);
 }
 
 .entry-settings {
@@ -863,20 +845,66 @@ select {
   list-style: none;
 }
 
-.qr-url {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  border-top: 1px dashed var(--line);
-  padding-top: 12px;
+/* One QR code per seat (staff) */
+.seat-qr-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
 }
 
-.qr-url code {
-  font-size: 12px;
-  word-break: break-all;
-  background: #f7f3ee;
-  padding: 6px 8px;
-  border-radius: 8px;
+.seat-qr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+  padding: 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.seat-qr p {
+  margin: 0;
+}
+
+.seat-qr-code {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+
+.seat-qr .qr-image {
+  width: 100%;
+  max-width: 200px;
+}
+
+/* Customer: the seat whose QR was scanned */
+.scanned-seat {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin: 8px 0;
+  border-radius: 12px;
+  background: #e3f3e8;
+}
+
+.scanned-seat > div {
+  display: flex;
+  flex-direction: column;
+}
+
+.scanned-seat .seat-code {
+  margin: 0;
+}
+
+.seat.seat-scanned {
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 0 6px var(--brown-dark);
+  z-index: 1;
 }
 
 @media print {
@@ -896,16 +924,21 @@ select {
     box-shadow: none;
   }
 
-  .qr-poster {
-    padding-top: 15vh;
+  .seat-qr-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 0;
   }
 
-  .qr-poster h2 {
-    font-size: 32px;
+  .seat-qr {
+    border: 1px dashed #bbb;
+    border-radius: 0;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    padding: 0.6cm;
   }
 
-  .qr-image {
-    width: 10cm;
+  .seat-qr .qr-image {
+    width: 5.5cm;
   }
 }
 

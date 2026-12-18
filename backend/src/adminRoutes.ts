@@ -16,7 +16,7 @@ import { isOnStoreNetwork, isValidNetwork, normalizeIp, splitNetworks } from './
  */
 export const adminRouter = Router();
 
-const DEFAULT_LAYOUT = JSON.stringify({ width: 360, height: 640 });
+const DEFAULT_LAYOUT = JSON.stringify({ width: 360, height: 400 });
 
 function isUniqueViolation(error: unknown): boolean {
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002';

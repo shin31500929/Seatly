@@ -1,6 +1,6 @@
 import { PrismaClient, Rarity, Role, SeatType } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import { createStoreQrToken } from '../src/entryAuth.js';
+import { createSeatQrToken } from '../src/entryAuth.js';
 
 const prisma = new PrismaClient();
 
@@ -36,7 +36,7 @@ async function main() {
     create: {
       id: 'default-store',
       name: 'タリーズ渋谷店',
-      layoutJson: JSON.stringify({ width: 360, height: 640, bg: '/layout/shibuya.svg' }),
+      layoutJson: JSON.stringify({ width: 360, height: 280, bg: '/layout/shibuya.svg' }),
       // 開発用: ローカル/LAN からの接続を「店舗Wi-Fi」とみなす。本番は店舗回線の実IPを登録すること
       wifiNetworks: {
         connectOrCreate: {
@@ -68,10 +68,11 @@ async function main() {
     throw new Error('Seat seed failed');
   }
 
-  const entryToken = createStoreQrToken(store.id);
   const frontendUrl = process.env.CORS_ORIGIN?.split(',')[0] ?? 'http://localhost:5173';
-  console.log(`入店QRトークン (${store.name}): ${entryToken}`);
-  console.log(`入店URL: ${frontendUrl}/?entry=${encodeURIComponent(entryToken)}`);
+  console.log(`席のQRコードの読み取り先 (${store.name}):`);
+  for (const seat of [...store.seats].sort((a, b) => a.code.localeCompare(b.code))) {
+    console.log(`  ${seat.code}: ${frontendUrl}/?entry=${encodeURIComponent(createSeatQrToken(seat.id))}`);
+  }
   console.log('※開発用に localhost/LAN からの接続を店舗Wi-Fiとして登録しています（管理画面の「Wi-Fi」と店員画面の「入店設定」で変更可）。');
 }
 
