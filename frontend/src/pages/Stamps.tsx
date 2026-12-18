@@ -78,3 +78,13 @@ export function Stamps() {
     </>
   );
 }
+
+/** ゲストのスタンプタブ。スタンプ機能は表示せず、使えないことだけを伝える。 */
+export function GuestStamps() {
+  return (
+    <section className="card">
+      <h2>スタンプ</h2>
+      <p className="muted">ゲストモードのため、スタンプ機能はご利用いただけません。</p>
+    </section>
+  );
+}

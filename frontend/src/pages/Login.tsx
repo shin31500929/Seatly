@@ -20,7 +20,7 @@ const LEADS: Record<Portal, string> = {
 
 /** 利用者・店員・管理者で別々のログイン画面。新規登録は利用者の画面だけ。 */
 export function Login({ portal }: { portal: Portal }) {
-  const { login, customerLogin, register } = useAuth();
+  const { login, customerLogin, register, guestLogin } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -48,6 +48,19 @@ export function Login({ portal }: { portal: Portal }) {
       setError((err as Error).message);
       const role = err instanceof ApiError ? (err.body as { role?: Role } | null)?.role : undefined;
       if (role) setRightPortal(portalFor(role));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startAsGuest() {
+    setBusy(true);
+    setError('');
+    setRightPortal(null);
+    try {
+      await guestLogin();
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -141,6 +154,14 @@ export function Login({ portal }: { portal: Portal }) {
       ) : (
         <p className="muted small">アカウントは管理者が発行します。お持ちでない場合は管理者にお問い合わせください。</p>
       )}
+      {portal === 'user' && !registering ? (
+        <div className="guest-entry">
+          <p className="muted small">登録せずに席だけ使うこともできます（スタンプは付きません）。</p>
+          <button type="button" className="btn" disabled={busy} onClick={startAsGuest}>
+            ゲストとして利用する
+          </button>
+        </div>
+      ) : null}
       {import.meta.env.DEV && !registering ? (
         <div className="demo">
           <p className="muted">開発用デモアカウント</p>
