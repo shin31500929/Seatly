@@ -4,11 +4,16 @@ import { Role } from '@prisma/client';
 import { config } from './config.js';
 import { prisma } from './lib/prisma.js';
 
-export type AuthUser = { id: string; role: Role; email: string | null; name: string };
+/** どの画面からログインしたか。店舗アカウントは店員画面・管理画面のどちらからも入れるが、トークンは画面ごと。 */
+export type Portal = 'user' | 'staff' | 'admin';
+
+export type AuthUser = { id: string; role: Role; name: string; portal: Portal };
 
 declare module 'express-serve-static-core' {
   interface Request {
     authUser?: AuthUser;
+    /** requireStore を通った店舗アカウントの店舗ID */
+    storeId?: string;
   }
 }
 
@@ -32,21 +37,22 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
 }
 
 /**
- * 権限チェック。トークン内のロールではなく DB の現在のロールで判定するので、
- * 管理者が権限を外した店員はトークンの期限を待たずに店員画面を使えなくなる。
+ * 店舗アカウント用の画面のチェック。DB の現在のアカウントで判定し、その店舗IDを req.storeId に入れる。
+ * portals はそのAPIを使える画面。店員画面でログインしたトークンでは管理画面のAPIは使えない
+ * （店頭の端末で店員画面を開いたままでも、管理画面にはパスワードの入力が要る）。
  */
-export function requireRole(...roles: Role[]) {
+export function requireStore(...portals: Portal[]) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    if (!req.authUser) {
+    if (!req.authUser || !portals.includes(req.authUser.portal)) {
       res.status(403).json({ message: 'Forbidden' });
       return;
     }
-    const current = await prisma.user.findUnique({ where: { id: req.authUser.id }, select: { role: true } });
-    if (!current || !roles.includes(current.role)) {
+    const current = await prisma.user.findUnique({ where: { id: req.authUser.id }, select: { role: true, storeId: true } });
+    if (!current || current.role !== Role.STORE || !current.storeId) {
       res.status(403).json({ message: 'Forbidden' });
       return;
     }
-    req.authUser.role = current.role;
+    req.storeId = current.storeId;
     next();
   };
 }

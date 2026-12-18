@@ -551,9 +551,14 @@ select {
   gap: 16px;
   margin: -4px 0 12px;
   border-bottom: 1px solid var(--line);
+  /* タブが多いときは折り返さず横にスクロールする */
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .subtabs a {
+  flex: none;
+  white-space: nowrap;
   padding: 8px 2px;
   text-decoration: none;
   font-weight: 600;
@@ -1184,6 +1189,14 @@ select {
     0 0 0 3px #fff,
     0 0 0 6px var(--mine);
   z-index: 1;
+}
+
+.store-name {
+  margin-left: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--muted);
+  vertical-align: middle;
 }
 
 /* A vacant seat the group can still add while it is short of seats. */

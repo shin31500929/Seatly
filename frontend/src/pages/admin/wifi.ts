@@ -3,7 +3,6 @@ export type WifiNetwork = {
   id: string;
   name: string;
   addresses: string[];
-  stores: { id: string; name: string }[];
   /** この端末が今このWi-Fiの回線から接続しているか */
   includesClient: boolean;
 };

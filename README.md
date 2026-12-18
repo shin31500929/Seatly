@@ -9,11 +9,11 @@
 - 利用上限2時間、離席上限30分、通知（10分前/5分前/終了）。
 - 利用終了時：席解放、スタンプ付与、履歴保存。
   - スタンプは利用者が自分で終了したとき・店員が解放したときに付与。利用2時間・離席30分の上限による自動解放では付与しない。
-- ロール：一般利用者/店員/管理者（RBAC）。
+- ロール：お客さま（USER）/店舗アカウント（STORE、1店舗に1つ）。
 - Socket.IOでリアルタイム更新。
 
 ## 2. 機能一覧
-- 認証: JWTログイン（利用者・店員・管理者で別々のログイン画面）、利用者はフルネーム＋生年月日で新規登録・ログイン（パスワードなし）。店員・管理者はメールアドレス＋パスワード。登録せずに使える「ゲスト」モードあり（席は使えるがスタンプは付かない）
+- 認証: JWTログイン（利用者・店員・管理者で別々のログイン画面）、利用者はフルネーム＋生年月日で新規登録・ログイン（パスワードなし）。店舗アカウントはログインID＋パスワード（店員画面・管理画面のどちらにも同じアカウントで入る）。登録せずに使える「ゲスト」モードあり（席は使えるがスタンプは付かない）
 - 入店認証: 店内QR（店舗Wi-Fiの接続元IPと受付時間で制限）
 - 座席管理: 店舗別レイアウト、座席選択、状態更新
 - セッション管理: 利用開始/離席/復帰/終了/強制解放
@@ -21,7 +21,7 @@
 - スタンプ: レア度付きランダム付与、重複可、取得履歴
 - 履歴: 利用履歴保存/参照
 - 店員ダッシュボード: 混雑率、離席数、超過数
-- 管理者コンソール: 店舗の追加・名前変更・削除、座席の追加・編集・削除、店員/管理者アカウントの作成・権限変更・パスワード再設定
+- 管理画面（自分の店舗だけ）: 座席モニター・強制解放、店舗名の変更、座席の追加・編集・削除・配置、席QR、入店設定、店舗Wi-Fi、パスワード変更
 
 ## 3. 非機能要件
 - 保守性: Frontend/Backend分離、Prisma採用
@@ -74,12 +74,14 @@ User 1---* Session *---1 Seat *---1 Store
 User 1---* UsageHistory
 User 1---* StampAcquisition *---1 StampDesign
 User 1---* Notification
+User(STORE) 0..1---1 Store 1---* WifiNetwork
 ```
 
 ## 8. テーブル設計
 主要テーブル:
-- `User(email, passwordHash, role)`
-- `Store(name, layoutJson)`
+- `User(loginId, passwordHash, role, storeId)`（お客さまは nameKey + birthDate。STORE は storeId がユニーク＝1店舗1アカウント。loginId の列名は email のまま）
+- `Store(name, layoutJson, entryOpenTime, entryCloseTime)`
+- `WifiNetwork(storeId, name, addresses)`
 - `Seat(storeId, code, type, state, x, y)`
 - `Session(userId, seatId, state, peopleCount, gender, entryMethod, notified*)`
 - `UsageHistory(sessionId, forced, startedAt, endedAt)`
@@ -91,7 +93,8 @@ User 1---* Notification
 - `POST /api/auth/guest`（ゲストとして利用。名前・生年月日なしの一時的な利用者を作りトークンを返す。ゲストの利用ではスタンプを付与せず、管理者のアカウント一覧にも出ない）
 - `POST /api/auth/register`（利用者の新規登録 `{ name, birthDate }`。作成されるのは常に一般利用者。同じ名前・生年月日は409 `Already registered`。名前は空白・全角半角の違いを吸収して照合）
 - `POST /api/auth/customer-login`（利用者のログイン `{ name, birthDate }`。不一致は401 `Invalid customer credentials`）
-- `POST /api/auth/login`（`portal`: `user` / `staff` / `admin` を付けると、その画面に合わない役割のアカウントは 403 `Wrong login page`。管理者は店員画面からも入れる）
+- `POST /api/auth/login`（`{ loginId, password, portal: 'staff' | 'admin' }`。店舗アカウントのみ。トークンはログインした画面用で、`staff` のトークンでは管理画面のAPIは使えない）
+- `POST /api/auth/store-signup`（`{ storeName, loginId, password }`。店舗と店舗アカウントを同時に作り、管理画面にログインした状態で返す。ID重複は 409 `ID already used`）
 - `GET /api/stores`
 - `GET /api/stores/:storeId/seats`
 - `GET /api/sessions/current`（自分の利用中セッションと制限時間）
@@ -99,15 +102,15 @@ User 1---* Notification
 - `POST /api/sessions/:id/leave`
 - `POST /api/sessions/:id/return`
 - `POST /api/sessions/:id/end`
-- `POST /api/staff/sessions/:id/force-end`
-- `GET /api/staff/dashboard`
-- `GET /api/staff/stores/:storeId/seats`（席ごとの利用中セッション・利用者名・制限時間、STAFF/ADMIN）
-- `GET /api/staff/stores/:storeId/entry-qr`（店頭QR用トークン・受付時間・店舗Wi-Fi設定・この端末の接続元IP、STAFF/ADMIN）
-- `PUT /api/admin/stores/:storeId/entry-settings`（受付時間・店舗Wi-Fiの変更、ADMIN）
-- 管理者コンソール（すべて ADMIN）
-  - `POST /api/admin/stores` / `PATCH /api/admin/stores/:storeId` / `DELETE /api/admin/stores/:storeId`（席が残っている店舗は削除不可）
-  - `POST /api/admin/stores/:storeId/seats` / `PATCH /api/admin/seats/:seatId` / `DELETE /api/admin/seats/:seatId`（削除は空席のときだけ。席を消しても利用履歴は残る）
-  - `GET /api/admin/users?q=&role=` / `POST /api/admin/users` / `PATCH /api/admin/users/:userId`（名前・権限・パスワード。自分の権限は変更不可）
+- 座席モニター（店員画面・管理画面のどちらのトークンでも使える。ログイン中の店舗だけ）
+  - `GET /api/staff/seats`（店舗と、席ごとの利用中セッション・人数・制限時間。利用者名は出さない）
+  - `POST /api/staff/sessions/:id/force-end`（ほかの店舗のセッションは 404）
+  - `GET /api/staff/dashboard`
+- 管理画面（管理画面でログインしたトークンだけ。ログイン中の店舗だけ）
+  - `GET /api/admin/store` / `PATCH /api/admin/store`（店舗名）/ `DELETE /api/admin/store`（自分の店舗を削除。席・Wi-Fi・店舗アカウントも消え、利用履歴とスタンプは残る。利用中・離席中の席があれば 409 `Store has seats in use`）/ `PUT /api/admin/account/password`（`{ currentPassword, newPassword }`）
+  - `GET /api/admin/seats` / `POST /api/admin/seats` / `PATCH /api/admin/seats/:seatId` / `DELETE /api/admin/seats/:seatId`（削除は空席のときだけ。席を消しても利用履歴は残る）
+  - `PUT /api/admin/store/layout`（配置図）/ `GET /api/admin/store/seat-qr`（席QR）
+  - `GET/PUT /api/admin/store/entry-settings`（受付時間・この店舗のWi-Fi・この端末の接続元IP）
   - 座席を変更すると Socket.IO で `store:layout-changed` を送り、利用者・店員の座席マップが読み直される
 - `GET /api/stamps/me`
 - `GET /api/history/me`
@@ -129,30 +132,31 @@ User 1---* Notification
 利用開始（`POST /api/sessions/start`）は次をすべて満たすときだけ成功する。失敗時は 403 と理由を返す。
 1. 正しい店内QRトークン（`Entry authentication failed`）。`entryMethod` は `QR` のみ受け付け、`WIFI`/`GPS` は拒否。
 2. 店舗の受付時間内（`Outside entry hours`）。`Store.entryOpenTime`/`entryCloseTime`（`HH:MM`、`STORE_TIMEZONE` 既定 `Asia/Tokyo`）。未設定なら終日。終了が開始より前なら日付をまたぐ営業として扱う。
-3. 店舗Wi-Fiからの接続（`Not on store Wi-Fi`）。管理者が登録した店舗Wi-Fi（`WifiNetwork`: 名前 + 接続元IP/CIDR）のうち、その店舗に選ばれたもの（`Store.wifiNetworks`）のどれかに接続元IPが含まれるか。Wi-Fiが選ばれていない店舗は全員拒否（`Store Wi-Fi not configured`）。
+3. 店舗Wi-Fiからの接続（`Not on store Wi-Fi`）。その店舗の管理画面で登録した店舗Wi-Fi（`WifiNetwork`: 店舗ごと、名前 + 接続元IP/CIDR）のどれかに接続元IPが含まれるか。Wi-Fiが1つもない店舗は全員拒否（`Store Wi-Fi not configured`）。
    - ブラウザからはWi-Fi名（SSID）を取得できないため、店舗回線のグローバルIP（固定IP）で判定する。IPv6を使う回線はIPv6プレフィックスも登録する。
    - リバースプロキシ/ロードバランサの背後で動かす場合は `TRUST_PROXY`（例 `1`）を設定する。設定しないと全員がプロキシのIPに見える。
-- 管理画面「Wi-Fi」でWi-Fiを登録・編集（そのWi-Fiにつないだ端末から「この端末の接続元IPを追加」で登録できる）。店員画面「入店設定」で店舗ごとに使うWi-Fiを選ぶ（変更は ADMIN のみ）。
-- seed は開発用Wi-Fi「開発用（localhost/LAN）」（127.0.0.1, ::1, 10/8, 172.16/12, 192.168/16）を登録し、デモ店舗に選択する。
-- API: `GET/POST /api/admin/wifi`、`PATCH/DELETE /api/admin/wifi/:id`、`PUT /api/admin/stores/:id/entry-settings`（`{ entryOpenTime, entryCloseTime, wifiIds }`）。
+- 管理画面「Wi-Fi」でWi-Fiを登録・編集（そのWi-Fiにつないだ端末から「この端末の接続元IPを追加」で登録できる）。登録したWi-Fiはすべてその店舗で使う。
+- seed は開発用Wi-Fi「開発用（localhost/LAN）」（127.0.0.1, ::1, 10/8, 172.16/12, 192.168/16）をデモ店舗に登録する。
+- API: `GET/POST /api/admin/wifi`、`PATCH/DELETE /api/admin/wifi/:id`（ログイン中の店舗のWi-Fiだけ）、`PUT /api/admin/store/entry-settings`（`{ entryOpenTime, entryCloseTime }`）。
 
 ## 10. 権限設計
 - USER: 自席利用操作、履歴/スタンプ閲覧
-- STAFF: ダッシュボード、強制解放
-- ADMIN: STAFF権限 + 店舗/座席/アカウント管理
-- 権限は毎回DBの現在の値で判定する（管理者が店員の権限を外すと、ログイン中でも即座に店員画面のAPIが使えなくなる）
-- 店員・管理者アカウントは管理者コンソールで作成する（新規登録からは作れない）
+- STORE（店舗アカウント）: 1店舗に1つ。店舗名をラベルにして、店舗と同時に作る（管理画面のログインページの「店舗アカウントを作成」）。扱えるのは自分の店舗だけ
+  - 店員画面でログイン: 座席モニター・強制解放
+  - 管理画面でログイン: 座席モニター・強制解放 + 店舗/座席/席QR/入店設定/Wi-Fi/パスワード変更
+- 店舗を削除すると、その店舗アカウントも消える
+- アカウントは毎回DBの現在の値で判定する
 
 ## 11. 画面一覧
 - ログイン画面は役割ごとに分かれている
   - 利用者: `/login`（新規登録もここ）
-  - 店員: `/staff/login`
-  - 管理者: `/admin/login`
+  - 店員画面: `/staff/login`（店舗アカウント）
+  - 管理画面: `/admin/login`（同じ店舗アカウント。店舗アカウントの新規作成もここ）
   - 未ログインで `/staff/...` や `/admin/...` を開くと、それぞれのログイン画面へ案内する
-  - 店員・管理者は利用者画面（座席・スタンプ・履歴）を使わない。利用者は店員・管理画面を開けない
+  - 開けるのはログインした画面だけ。店員画面でログインした端末で管理画面を開くと、管理画面のログインを求める
 - 利用者: ログイン/新規登録、ホーム、スタンプ、履歴
-- 店員: 座席モニター（リアルタイム座席マップ・残り時間・強制解放）、入店QR表示（印刷可）
-- 管理者: 管理者コンソール（店舗・座席の配置編集、アカウント管理）
+- 店員画面: 座席モニター（リアルタイム座席マップ・残り時間・強制解放）のみ。表示するのはログイン中の店舗だけ（店舗の選択はない）
+- 管理画面: 座席モニター（強制解放）、店舗・座席（店舗名・配置編集・パスワード変更）、席QR印刷、入店設定、Wi-Fi。ログイン中の店舗だけ
 
 ## 12. 画面遷移図
 ```text
@@ -209,7 +213,7 @@ Session: ACTIVE <-> AWAY -> ENDED/FORCE_ENDED
 
 ## 20. データベース初期データ
 `backend/prisma/seed.ts`:
-- ユーザー3種（user/staff/admin）
+- お客さま（山田 花子）と店舗アカウント（shibuya）
 - サンプル店舗1件
 - 座席4席（カウンター/ソファ）
 - スタンプ3種（Common/Rare/Ultra Rare）
@@ -229,7 +233,7 @@ Session: ACTIVE <-> AWAY -> ENDED/FORCE_ENDED
 1. `docker compose up --build`
 2. `docker compose exec backend npm run prisma:push`
 3. `docker compose exec backend npm run prisma:seed`
-4. Frontend: `http://localhost:5173`（店員は `/staff/login`、管理者は `/admin/login`）
+4. Frontend: `http://localhost:5173`（店員画面は `/staff/login`、管理画面は `/admin/login`）
 5. Backend: `http://localhost:3001`
 
 ---
@@ -252,5 +256,4 @@ npm run dev
 
 ### デモアカウント
 - 利用者: 山田 花子 / 1990-01-01（フルネーム＋生年月日）
-- staff@tullys.local / password123
-- admin@tullys.local / password123
+- 店舗アカウント（タリーズ渋谷店）: ID `shibuya` / パスワード `password123`（店員画面・管理画面のどちらにも入れる）

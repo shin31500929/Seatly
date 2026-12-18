@@ -2,10 +2,8 @@ import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
-import { SEAT_TYPE_LABEL, type SeatType } from '../../types';
-import { StorePicker } from '../staff/StorePicker';
-import { useStaffStore } from '../staff/staffStore';
-import { formatEntryHours, type EntryInfo } from '../staff/entryInfo';
+import { SEAT_TYPE_LABEL, type AdminStore, type SeatType } from '../../types';
+import { formatEntryHours, type EntryInfo } from './entryInfo';
 
 /**
  * Builds the URL customers open by scanning a seat's QR code (see entryToken.ts).
@@ -20,18 +18,20 @@ function entryUrl(token: string): string {
 
 type SeatQr = { id: string; code: string; type: SeatType; url: string; image: string };
 
-/** One QR code per seat (admin only). Print them and stick each on its seat; customers scan the one on their seat. */
+/** One QR code per seat of the logged-in store. Print them and stick each on its seat; customers scan the one on their seat. */
 export function SeatQr() {
-  const { stores, store, storeId, setStoreId, error: storeError } = useStaffStore();
-  const [qr, setQr] = useState<{ storeId: string; seats: SeatQr[]; info: EntryInfo } | null>(null);
+  const [store, setStore] = useState<AdminStore | null>(null);
+  const [qr, setQr] = useState<{ seats: SeatQr[]; info: EntryInfo } | null>(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState('');
 
   useEffect(() => {
-    if (!storeId) return;
     let alive = true;
     setError('');
-    api<EntryInfo>(`/api/admin/stores/${storeId}/seat-qr`)
+    api<AdminStore>('/api/admin/store')
+      .then((next) => alive && setStore(next))
+      .catch((err: Error) => alive && setError(err.message));
+    api<EntryInfo>('/api/admin/store/seat-qr')
       .then(async (info) => {
         const seats = await Promise.all(
           (info.seats ?? []).map(async (seat) => {
@@ -40,13 +40,13 @@ export function SeatQr() {
             return { id: seat.id, code: seat.code, type: seat.type, url, image };
           }),
         );
-        if (alive) setQr({ storeId, seats, info });
+        if (alive) setQr({ seats, info });
       })
       .catch((err: Error) => alive && setError(err.message));
     return () => {
       alive = false;
     };
-  }, [storeId]);
+  }, []);
 
   async function copy(seat: SeatQr) {
     try {
@@ -58,8 +58,8 @@ export function SeatQr() {
     }
   }
 
-  const shownError = storeError || error;
-  const current = qr && qr.storeId === storeId ? qr : null;
+  const shownError = error;
+  const current = qr;
 
   return (
     <>
@@ -70,7 +70,7 @@ export function SeatQr() {
       ) : null}
       <section className="card entry-qr">
         <div className="row between no-print">
-          <StorePicker stores={stores} storeId={storeId} onChange={setStoreId} />
+          <h2>{store?.name ?? ''}</h2>
           {current?.seats.length ? (
             <button className="btn" onClick={() => window.print()}>
               すべて印刷
@@ -86,7 +86,7 @@ export function SeatQr() {
             <p className="muted small">
               受付時間: {formatEntryHours(current.info)}／店舗Wi-Fi:{' '}
               {current.info.wifiNetworks.length ? current.info.wifiNetworks.map((w) => w.name).join('、') : '未設定'}（
-              <Link to="/staff/entry-settings">入店設定</Link>）
+              <Link to="/admin/entry-settings">入店設定</Link>）
             </p>
           </div>
         ) : null}

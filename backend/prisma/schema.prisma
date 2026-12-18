@@ -7,10 +7,10 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+/// USER = お客さま、STORE = 店舗アカウント（1店舗に1つ。店員画面・管理画面のどちらにも同じアカウントで入る）
 enum Role {
   USER
-  STAFF
-  ADMIN
+  STORE
 }
 
 /// 席の種類。カウンターは1名用、テーブル・テラスは2名用
@@ -54,15 +54,19 @@ enum Rarity {
 
 model User {
   id           String             @id @default(cuid())
-  /// 店員・管理者のログインID。お客さまは持たない（フルネーム＋生年月日でログイン）
-  email        String?            @unique
-  /// 店員・管理者のパスワード。お客さまは持たない
+  /// 店舗アカウントのログインID。お客さまは持たない（フルネーム＋生年月日でログイン）
+  /// （DBの列名は以前のメールアドレス列 email のまま）
+  loginId      String?            @unique @map("email")
+  /// 店舗アカウントのパスワード。お客さまは持たない
   passwordHash String?
   name         String
   /// お客さまのログイン用: 生年月日（YYYY-MM-DD）と、空白を除いて正規化したフルネーム
   birthDate    String?
   nameKey      String?
   role         Role               @default(USER)
+  /// 店舗アカウントの店舗（1店舗に1アカウント）。店舗を消すとアカウントも消える
+  storeId      String?            @unique
+  store        Store?             @relation(fields: [storeId], references: [id], onDelete: Cascade)
   /// 登録せずに使うゲスト。名前・生年月日を持たず、スタンプは付与しない
   isGuest      Boolean            @default(false)
   sessions     Session[]
@@ -74,101 +78,107 @@ model User {
 }
 
 model Store {
-  id         String   @id @default(cuid())
-  name       String
-  layoutJson String
+  id             String        @id @default(cuid())
+  name           String
+  layoutJson     String
   /// 入店QRの受付開始・終了時刻（"HH:MM"、店舗のタイムゾーン）。両方 null なら終日受付
   entryOpenTime  String?
   entryCloseTime String?
-  /// この店舗で使う店舗Wi-Fi（管理者が登録済みのWi-Fiから選ぶ）。未選択ならチェックイン不可
+  /// この店舗の店舗Wi-Fi（登録したものすべてを使う）。1つもなければ席を確保できない
   wifiNetworks   WifiNetwork[]
-  seats      Seat[]
-  sessions   Session[]
-  createdAt  DateTime @default(now())
+  seats          Seat[]
+  sessions       Session[]
+  /// この店舗の店舗アカウント
+  account        User?
+  createdAt      DateTime      @default(now())
 }
 
 /// 管理者が登録する店舗Wi-Fi。ブラウザからSSIDは読めないため、その回線の接続元IP/CIDRで判定する
 model WifiNetwork {
   id        String   @id @default(cuid())
-  /// 表示名（SSIDなど）
-  name      String   @unique
+  /// この Wi-Fi を使う店舗
+  storeId   String
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  /// 表示名（SSIDなど）。店舗の中で重複しない
+  name      String
   /// 接続元IPアドレス/CIDR（カンマ区切り）
   addresses String
-  stores    Store[]
   createdAt DateTime @default(now())
+
+  @@unique([storeId, name])
 }
 
 model Seat {
-  id        String    @id @default(cuid())
-  storeId   String
-  code      String
-  type      SeatType
-  state     SeatState @default(VACANT)
-  x         Int
-  y         Int
-  store     Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  sessions  Session[]
+  id       String    @id @default(cuid())
+  storeId  String
+  code     String
+  type     SeatType
+  state    SeatState @default(VACANT)
+  x        Int
+  y        Int
+  store    Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  sessions Session[]
   /// この席を確保しているセッション（グループで複数席を確保したときは各席に同じセッション）
-  heldById  String?
-  heldBy    Session?  @relation("HeldSeats", fields: [heldById], references: [id], onDelete: SetNull)
+  heldById String?
+  heldBy   Session?  @relation("HeldSeats", fields: [heldById], references: [id], onDelete: SetNull)
 
   @@unique([storeId, code])
 }
 
 model Session {
-  id               String       @id @default(cuid())
+  id               String        @id @default(cuid())
   userId           String
   storeId          String
   seatId           String
   peopleCount      Int
   gender           Gender
-  state            SessionState @default(ACTIVE)
+  state            SessionState  @default(ACTIVE)
   entryMethod      EntryMethod
-  startedAt        DateTime     @default(now())
+  startedAt        DateTime      @default(now())
   awayStartedAt    DateTime?
   endedAt          DateTime?
-  notifiedUsage10  Boolean      @default(false)
-  notifiedUsage5   Boolean      @default(false)
-  notifiedUsageEnd Boolean      @default(false)
-  notifiedAway10   Boolean      @default(false)
-  notifiedAway5    Boolean      @default(false)
-  notifiedAwayEnd  Boolean      @default(false)
+  notifiedUsage10  Boolean       @default(false)
+  notifiedUsage5   Boolean       @default(false)
+  notifiedUsageEnd Boolean       @default(false)
+  notifiedAway10   Boolean       @default(false)
+  notifiedAway5    Boolean       @default(false)
+  notifiedAwayEnd  Boolean       @default(false)
   /// 延長した回数と、延長で増えた利用時間（分）
-  extensionCount   Int          @default(0)
-  extendedMinutes  Int          @default(0)
-  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  store            Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  extensionCount   Int           @default(0)
+  extendedMinutes  Int           @default(0)
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  store            Store         @relation(fields: [storeId], references: [id], onDelete: Cascade)
   /// QRを読み取った席（代表の席）
-  seat             Seat         @relation(fields: [seatId], references: [id], onDelete: Cascade)
+  seat             Seat          @relation(fields: [seatId], references: [id], onDelete: Cascade)
   /// 確保しているすべての席（代表の席を含む）
-  heldSeats        Seat[]       @relation("HeldSeats")
+  heldSeats        Seat[]        @relation("HeldSeats")
   history          UsageHistory?
 }
 
 model UsageHistory {
-  id         String   @id @default(cuid())
-  userId     String
+  id        String   @id @default(cuid())
+  userId    String
   /// 座席の削除で元のセッションが消えても履歴は残す（席番号・店舗名はコピーして保持）
-  sessionId  String?  @unique
-  seatCode   String
-  storeName  String
-  startedAt  DateTime
-  endedAt    DateTime
-  forced     Boolean  @default(false)
-  createdAt  DateTime @default(now())
-  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  session    Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  sessionId String?  @unique
+  seatCode  String
+  storeName String
+  startedAt DateTime
+  endedAt   DateTime
+  forced    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session   Session? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
 }
 
 model StampDesign {
-  id          String   @id @default(cuid())
-  title       String
-  imageEmoji  String
-  rarity      Rarity
-  seasonTag   String?
-  weight      Int
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
+  id           String             @id @default(cuid())
+  title        String
+  imageEmoji   String
+  rarity       Rarity
+  seasonTag    String?
+  weight       Int
+  isActive     Boolean            @default(true)
+  createdAt    DateTime           @default(now())
   acquisitions StampAcquisition[]
 }
 

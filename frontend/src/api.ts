@@ -57,10 +57,9 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 const ERROR_MESSAGES: Record<string, string> = {
   'Invalid customer credentials': 'お名前または生年月日が違います。はじめての方は「新規登録」から登録してください。',
   'Already registered': 'このお名前と生年月日はすでに登録されています。ログインしてください。',
-  'Customer account has no email': 'お客さまのアカウントは店員・管理者にできません。',
-  'Customer account has no password': 'お客さまのアカウントにはパスワードがありません。',
-  'Invalid credentials': 'メールアドレスまたはパスワードが違います。',
-  'Wrong login page': 'このアカウントはこのページからはログインできません。',
+  'Invalid credentials': 'IDまたはパスワードが違います。',
+  'ID already used': 'このIDはすでに使われています。別のIDにしてください。',
+  'Wrong current password': '今のパスワードが違います。',
   'Seat not vacant': 'この席はすでに他の方が利用しています。空いている席のQRコードを読み取ってください。',
   'Already using a seat': 'すでに利用中の席があります。',
   'Seats do not fit the party size': '人数に合う席数ではありません。人数分の席（人数以上の最初の偶数人数分まで）を選んでください。',
@@ -83,13 +82,10 @@ const ERROR_MESSAGES: Record<string, string> = {
   'Session is no longer active': 'この利用はすでに終了しています。画面を更新してください。',
   'Session is no longer away': 'この利用はすでに終了しています。画面を更新してください。',
   'Store not found': '店舗が見つかりません。',
-  'Email already registered': 'このメールアドレスはすでに登録されています。ログインしてください。',
-  'Invalid registration': '入力内容を確認してください（パスワードは8文字以上）。',
+  'Invalid registration': '入力内容を確認してください。',
   'Seat code already exists': 'この席番号はすでに使われています。',
   'Seat is in use': '利用中・離席中の席は削除できません。空席になってから削除してください。',
   'Store has seats in use': '利用中・離席中の席がある店舗は削除できません。全員の利用が終わってから削除してください。',
-  'Cannot change your own role': '自分自身の権限は変更できません。',
-  'User not found': 'アカウントが見つかりません。',
   Forbidden: 'この操作を行う権限がありません。',
 };
 

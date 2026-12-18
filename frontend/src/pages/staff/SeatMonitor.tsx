@@ -7,11 +7,9 @@ import type { StaffSeat, StaffSeats } from '../../types';
 import { SEAT_TYPE_LABEL } from '../../types';
 import { SeatLegend, SeatMap } from '../SeatMap';
 import { ALERT_MS, sessionTiming, shortLeft } from './seatTiming';
-import { StorePicker } from './StorePicker';
-import { useStaffStore } from './staffStore';
 
+/** 座席モニター（店員画面・管理画面の両方で使う）。表示するのはログイン中の店舗アカウントの店舗だけ。 */
 export function SeatMonitor() {
-  const { stores, store, storeId, setStoreId, error: storeError, reload: reloadStores } = useStaffStore();
   const [data, setData] = useState<StaffSeats | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -20,19 +18,18 @@ export function SeatMonitor() {
   const now = useNow(1000);
 
   const load = useCallback(async () => {
-    if (!storeId) return;
     try {
-      setData(await api<StaffSeats>(`/api/staff/stores/${storeId}/seats`));
+      setData(await api<StaffSeats>('/api/staff/seats'));
       setError('');
     } catch (err) {
       setError((err as Error).message);
     }
-  }, [storeId]);
+  }, []);
 
   useEffect(() => {
-    setData(null);
     void load();
   }, [load]);
+  const store = data?.store;
 
   // Seat and session events arrive in bursts (seat:updated + session:*), so refetch once per burst.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -52,10 +49,9 @@ export function SeatMonitor() {
     },
     onSessionEvent: scheduleLoad,
     onReconnect: scheduleLoad,
+    // 座席の配置や店舗名が変わったら読み直す
     onLayoutChanged: (changed) => {
-      if (changed !== storeId) return;
-      scheduleLoad();
-      reloadStores();
+      if (!store || changed === store.id) scheduleLoad();
     },
     onConnectionChange: setConnected,
   });
@@ -87,7 +83,7 @@ export function SeatMonitor() {
     void load();
   }
 
-  const shownError = storeError || error;
+  const shownError = error;
 
   return (
     <>
@@ -107,7 +103,7 @@ export function SeatMonitor() {
         <>
           <section className="card">
             <div className="row between">
-              <StorePicker stores={stores} storeId={storeId} onChange={setStoreId} />
+              <h2>{store.name}</h2>
               <span className="tag">混雑率 {occupancy}%</span>
             </div>
             <div className="stats">
@@ -146,11 +142,8 @@ export function SeatMonitor() {
                       <button className="staff-row" onClick={() => setSelectedId(seat.id)}>
                         <span className={`seat-chip seat-${seat.state.toLowerCase()}`}>{groupCodes(seat)}</span>
                         <span className="grow">
-                          <strong>{s.userName}</strong>
-                          <span className="muted small">
-                            {' '}
-                            {s.peopleCount}名・{formatTime(s.startedAt)}から
-                          </span>
+                          <strong>{s.peopleCount}名</strong>
+                          <span className="muted small"> ・{formatTime(s.startedAt)}から</span>
                           <br />
                           <span className={`tag ${s.state === 'AWAY' ? 'tag-away' : 'tag-active'}`}>
                             {s.state === 'AWAY' ? '離席中' : '利用中'}
@@ -240,8 +233,6 @@ function ReleaseSheet({ seat, limits, now, onClose, onReleased, onStale }: Sheet
           </span>
         </div>
         <dl className="facts">
-          <dt>利用者</dt>
-          <dd>{session.userName}</dd>
           <dt>人数</dt>
           <dd>{session.peopleCount}名</dd>
           <dt>利用開始</dt>
