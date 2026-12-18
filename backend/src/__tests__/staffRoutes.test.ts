@@ -51,12 +51,19 @@ beforeEach(async () => {
 });
 
 describe('staff routes', () => {
-  it('gives staff one QR per seat of the store, with the store entry settings and their own connection', async () => {
-    const res = await request(app).get(`/api/staff/stores/${ctx.store.id}/entry-qr`).set('Authorization', `Bearer ${ctx.staffToken}`).expect(200);
-    expect(res.body.seats).toEqual([
+  it('gives admins (not staff) one QR per seat of the store', async () => {
+    await request(app).get(`/api/admin/stores/${ctx.store.id}/seat-qr`).set('Authorization', `Bearer ${ctx.staffToken}`).expect(403);
+    const qr = await request(app).get(`/api/admin/stores/${ctx.store.id}/seat-qr`).set('Authorization', `Bearer ${ctx.adminToken}`).expect(200);
+    expect(qr.body.seats).toEqual([
       { id: ctx.a1.id, code: 'A1', type: 'COUNTER', token: createSeatQrToken(ctx.a1.id) },
       { id: ctx.a2.id, code: 'A2', type: 'COUNTER', token: createSeatQrToken(ctx.a2.id) },
     ]);
+    expect(qr.body.wifiNetworks).toEqual([{ id: expect.any(String), name: 'テストWi-Fi' }]);
+  });
+
+  it('shows staff the store entry settings and their own connection', async () => {
+    const res = await request(app).get(`/api/staff/stores/${ctx.store.id}/entry-qr`).set('Authorization', `Bearer ${ctx.staffToken}`).expect(200);
+    expect(res.body.seats).toBeUndefined();
     expect(res.body.wifiNetworks).toEqual([{ id: expect.any(String), name: 'テストWi-Fi' }]);
     expect(res.body.entryOpenTime).toBeNull();
     expect(res.body.clientWifiName).toBe('テストWi-Fi');

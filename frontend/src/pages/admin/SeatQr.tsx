@@ -3,9 +3,9 @@ import QRCode from 'qrcode';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
 import { SEAT_TYPE_LABEL, type SeatType } from '../../types';
-import { StorePicker } from './StorePicker';
-import { useStaffStore } from './staffStore';
-import { formatEntryHours, type EntryInfo } from './entryInfo';
+import { StorePicker } from '../staff/StorePicker';
+import { useStaffStore } from '../staff/staffStore';
+import { formatEntryHours, type EntryInfo } from '../staff/entryInfo';
 
 /**
  * Builds the URL customers open by scanning a seat's QR code (see entryToken.ts).
@@ -20,8 +20,8 @@ function entryUrl(token: string): string {
 
 type SeatQr = { id: string; code: string; type: SeatType; url: string; image: string };
 
-/** One QR code per seat. Staff print them and stick each on its seat; customers scan the one on their seat. */
-export function EntryQr() {
+/** One QR code per seat (admin only). Print them and stick each on its seat; customers scan the one on their seat. */
+export function SeatQr() {
   const { stores, store, storeId, setStoreId, error: storeError } = useStaffStore();
   const [qr, setQr] = useState<{ storeId: string; seats: SeatQr[]; info: EntryInfo } | null>(null);
   const [error, setError] = useState('');
@@ -31,7 +31,7 @@ export function EntryQr() {
     if (!storeId) return;
     let alive = true;
     setError('');
-    api<EntryInfo>(`/api/staff/stores/${storeId}/entry-qr`)
+    api<EntryInfo>(`/api/admin/stores/${storeId}/seat-qr`)
       .then(async (info) => {
         const seats = await Promise.all(
           (info.seats ?? []).map(async (seat) => {

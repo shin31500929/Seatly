@@ -13,7 +13,6 @@ import {
   checkEntry,
   checkStoreWifi,
   storeEntrySettings,
-  createSeatQrToken,
   seatIdFromQrToken,
   isOnStoreNetwork,
   isValidTime,
@@ -505,12 +504,7 @@ app.get('/api/staff/stores/:storeId/entry-qr', requireAuth, requireRole(Role.STA
     res.status(404).json({ message: 'Store not found' });
     return;
   }
-  const seats = await prisma.seat.findMany({ where: { storeId }, orderBy: { code: 'asc' } });
-  res.json({
-    storeId: store.id,
-    seats: seats.map((s) => ({ id: s.id, code: s.code, type: s.type, token: createSeatQrToken(s.id) })),
-    ...entrySettingsPayload(store, req.ip),
-  });
+  res.json({ storeId: store.id, ...entrySettingsPayload(store, req.ip) });
 });
 
 function entrySettingsPayload(

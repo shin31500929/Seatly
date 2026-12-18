@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { prisma } from './lib/prisma.js';
 import { getSocket } from './socket.js';
 import { displayName, nameKey } from './customerAuth.js';
-import { isOnStoreNetwork, isValidNetwork, normalizeIp, splitNetworks } from './entryAuth.js';
+import { createSeatQrToken, isOnStoreNetwork, isValidNetwork, normalizeIp, splitNetworks } from './entryAuth.js';
 
 /**
  * 管理者コンソール用 API（/api/admin 配下、ADMIN のみ。認証・権限は app.ts で付与）。
@@ -170,6 +170,26 @@ adminRouter.put('/stores/:storeId/layout', async (req, res) => {
   ]);
   emitLayoutChanged(storeId);
   res.json({ width, height, seats: seats.length });
+});
+
+/** 席に貼るQRコード（席ごと）。印刷は管理者だけが行う。 */
+adminRouter.get('/stores/:storeId/seat-qr', async (req, res) => {
+  const storeId = String(req.params.storeId);
+  const store = await prisma.store.findUnique({
+    where: { id: storeId },
+    include: { wifiNetworks: { select: { id: true, name: true }, orderBy: { name: 'asc' } }, seats: { orderBy: { code: 'asc' } } },
+  });
+  if (!store) {
+    res.status(404).json({ message: 'Store not found' });
+    return;
+  }
+  res.json({
+    storeId: store.id,
+    entryOpenTime: store.entryOpenTime,
+    entryCloseTime: store.entryCloseTime,
+    wifiNetworks: store.wifiNetworks,
+    seats: store.seats.map((s) => ({ id: s.id, code: s.code, type: s.type, token: createSeatQrToken(s.id) })),
+  });
 });
 
 adminRouter.delete('/seats/:seatId', async (req, res) => {
