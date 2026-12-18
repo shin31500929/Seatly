@@ -34,6 +34,14 @@ export function CheckInSheet({ seat, seats, layout, entryToken, storeId, usageMi
   const range = capacityRangeFor(peopleCount);
   const fits = capacity >= range.min && capacity <= range.max;
   const canAdd = (s: Seat) => s.id !== seat.id && (extra.includes(s.id) || (s.state === 'VACANT' && capacity + seatCapacity(s.type) <= range.max));
+  // Seats are short of the party: the group must pick more before it can start.
+  const short = capacity < range.min;
+  const needMin = range.min - capacity;
+  const needMax = range.max - capacity;
+  const needLabel = needMin === needMax ? `${needMin}名分` : `${needMin}〜${needMax}名分`;
+  // Capacity the group could still add from the vacant seats on the map.
+  const addable = seats.filter((s) => s.id !== seat.id && !extra.includes(s.id) && s.state === 'VACANT').reduce((sum, s) => sum + seatCapacity(s.type), 0);
+  const notEnoughVacant = short && addable < needMin;
 
   function changePeople(next: number) {
     const n = Math.min(8, Math.max(1, next));
@@ -91,12 +99,19 @@ export function CheckInSheet({ seat, seats, layout, entryToken, storeId, usageMi
         </label>
 
         <div className="group-seats">
-          <p className={fits ? 'ok-line' : 'muted'}>
-            {fits
-              ? `✓ ${peopleCount}名で ${[seat, ...extraSeats].map((s) => s.code).join('・')}（${capacity}名分）を使います`
-              : `${peopleCount}名の場合、あと${range.min - capacity}〜${range.max - capacity}名分の空席を地図で選んでください`}
-          </p>
-          <p className="muted small">カウンターは1名、テーブル・テラスは2名の席です。確保できるのは人数以上の最初の偶数人数分までです。</p>
+          {fits ? (
+            <p className="ok-line">
+              ✓ {peopleCount}名で {[seat, ...extraSeats].map((s) => s.code).join('・')}（{capacity}名分）を使います
+            </p>
+          ) : notEnoughVacant ? (
+            <p className="banner error" role="alert">
+              空席が足りないため{peopleCount}名分の席を確保できません。人数を減らすか、スタッフにお声がけください。
+            </p>
+          ) : (
+            <p className="banner warn" role="status">
+              席数が不足しています。人数分の席を確保してください。
+            </p>
+          )}
           {peopleCount > seatCapacity(seat.type) || extraSeats.length ? (
             <SeatMap
               seats={seats}
@@ -105,7 +120,9 @@ export function CheckInSheet({ seat, seats, layout, entryToken, storeId, usageMi
               mySeatId={null}
               selectable={canAdd}
               onSelect={toggle}
-              seatClass={(s) => (s.id === seat.id ? 'seat-scanned' : extra.includes(s.id) ? 'seat-picked' : '')}
+              seatClass={(s) =>
+                s.id === seat.id ? 'seat-scanned' : extra.includes(s.id) ? 'seat-picked' : short && !notEnoughVacant && canAdd(s) ? 'seat-addable' : ''
+              }
             />
           ) : null}
         </div>
@@ -128,7 +145,15 @@ export function CheckInSheet({ seat, seats, layout, entryToken, storeId, usageMi
             キャンセル
           </button>
           <button type="submit" className="btn primary grow" disabled={busy || !fits}>
-            {busy ? '処理中…' : extraSeats.length ? `${extraSeats.length + 1}席で利用開始` : 'この席で利用開始'}
+            {busy
+              ? '処理中…'
+              : short
+                ? notEnoughVacant
+                  ? '席が足りません'
+                  : `あと${needLabel}の席を選んでください`
+                : extraSeats.length
+                  ? `${extraSeats.length + 1}席で利用開始`
+                  : 'この席で利用開始'}
           </button>
         </div>
       </form>
