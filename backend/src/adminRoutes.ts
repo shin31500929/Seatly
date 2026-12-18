@@ -4,12 +4,14 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from './lib/prisma.js';
 import { getSocket } from './socket.js';
+import { isOnStoreNetwork, isValidNetwork, normalizeIp, splitNetworks } from './entryAuth.js';
 
 /**
  * 管理者コンソール用 API（/api/admin 配下、ADMIN のみ。認証・権限は app.ts で付与）。
  * - 店舗: 追加・名前変更・削除（席が残っている店舗は削除不可）
  * - 座席: 追加・編集・削除（利用中/離席中の席は削除不可）
  * - アカウント: 一覧・作成・名前/権限/パスワード変更
+ * - 店舗Wi-Fi: 登録・編集・削除（どの店舗で使うかは入店設定で選ぶ）
  */
 export const adminRouter = Router();
 
@@ -215,4 +217,86 @@ adminRouter.patch('/users/:userId', async (req, res) => {
     select: userSelect,
   });
   res.json(user);
+});
+
+// ---- 店舗Wi-Fi ----
+
+const wifiSchema = z.object({
+  name: z.string().trim().min(1).max(40),
+  addresses: z
+    .array(z.string().trim().refine(isValidNetwork, 'IPアドレスまたはCIDR'))
+    .min(1)
+    .max(20),
+});
+
+function wifiPayload(w: { id: string; name: string; addresses: string; stores?: { id: string; name: string }[] }, clientIp?: string) {
+  const addresses = splitNetworks(w.addresses);
+  return {
+    id: w.id,
+    name: w.name,
+    addresses,
+    stores: (w.stores ?? []).map((s) => ({ id: s.id, name: s.name })),
+    // この端末が今このWi-Fiの回線から接続しているか（登録内容の確認用）
+    includesClient: isOnStoreNetwork(clientIp, addresses),
+  };
+}
+
+adminRouter.get('/wifi', async (req, res) => {
+  const items = await prisma.wifiNetwork.findMany({ include: { stores: true }, orderBy: { name: 'asc' } });
+  res.json({
+    clientIp: req.ip ? normalizeIp(req.ip) : null,
+    networks: items.map((w) => wifiPayload(w, req.ip)),
+  });
+});
+
+adminRouter.post('/wifi', async (req, res) => {
+  const parsed = wifiSchema.safeParse(req.body);
+  if (!parsed.success) return invalid(res, parsed.error);
+  try {
+    const wifi = await prisma.wifiNetwork.create({
+      data: { name: parsed.data.name, addresses: [...new Set(parsed.data.addresses)].join(',') },
+      include: { stores: true },
+    });
+    res.status(201).json(wifiPayload(wifi, req.ip));
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      res.status(409).json({ message: 'Wi-Fi name already used' });
+      return;
+    }
+    throw error;
+  }
+});
+
+adminRouter.patch('/wifi/:wifiId', async (req, res) => {
+  const parsed = wifiSchema.safeParse(req.body);
+  if (!parsed.success) return invalid(res, parsed.error);
+  const wifiId = String(req.params.wifiId);
+  if (!(await prisma.wifiNetwork.findUnique({ where: { id: wifiId } }))) {
+    res.status(404).json({ message: 'Wi-Fi not found' });
+    return;
+  }
+  try {
+    const wifi = await prisma.wifiNetwork.update({
+      where: { id: wifiId },
+      data: { name: parsed.data.name, addresses: [...new Set(parsed.data.addresses)].join(',') },
+      include: { stores: true },
+    });
+    res.json(wifiPayload(wifi, req.ip));
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      res.status(409).json({ message: 'Wi-Fi name already used' });
+      return;
+    }
+    throw error;
+  }
+});
+
+adminRouter.delete('/wifi/:wifiId', async (req, res) => {
+  const wifiId = String(req.params.wifiId);
+  const deleted = await prisma.wifiNetwork.deleteMany({ where: { id: wifiId } });
+  if (deleted.count !== 1) {
+    res.status(404).json({ message: 'Wi-Fi not found' });
+    return;
+  }
+  res.status(204).end();
 });

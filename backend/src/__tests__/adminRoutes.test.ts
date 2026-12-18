@@ -18,6 +18,7 @@ async function reset() {
   await prisma.session.deleteMany();
   await prisma.seat.deleteMany();
   await prisma.store.deleteMany();
+  await prisma.wifiNetwork.deleteMany();
   await prisma.user.deleteMany();
   await prisma.stampDesign.deleteMany();
 }
@@ -25,7 +26,9 @@ async function reset() {
 async function setup() {
   await reset();
   emit.mockClear();
-  const store = await prisma.store.create({ data: { name: 'テスト店', layoutJson: '{}', entryNetworks: '127.0.0.1,::1' } });
+  const store = await prisma.store.create({
+    data: { name: 'テスト店', layoutJson: '{}', wifiNetworks: { create: { name: 'テストWi-Fi', addresses: '127.0.0.1,::1' } } },
+  });
   const seat = await prisma.seat.create({ data: { storeId: store.id, code: 'A1', type: SeatType.COUNTER, x: 0, y: 0 } });
   const mk = async (email: string, role: Role) => {
     const user = await prisma.user.create({ data: { email, passwordHash: 'x', name: email.split('@')[0], role } });
@@ -93,7 +96,8 @@ describe('admin: stores and seats', () => {
     expect(list.body.map((s: { name: string }) => s.name)).toContain('新宿南口店');
     // 新しい店舗は店舗Wi-Fi未登録＝チェックイン不可の状態で作られる
     const saved = await prisma.store.findUniqueOrThrow({ where: { id: created.body.id } });
-    expect(saved.entryNetworks).toBe('');
+    const wifi = await prisma.wifiNetwork.count({ where: { stores: { some: { id: saved.id } } } });
+    expect(wifi).toBe(0);
     await request(app).delete(`/api/admin/stores/${created.body.id}`).set(as(ctx.admin.token)).expect(204);
   });
 
@@ -217,3 +221,47 @@ describe('role-specific login pages', () => {
     await login('s@test.local').expect(200);
   });
 });
+
+describe('admin Wi-Fi registry', () => {
+  const url = '/api/admin/wifi';
+
+  it('registers, edits and deletes a Wi-Fi, and shows which stores use it', async () => {
+    const created = await request(app)
+      .post(url)
+      .set(as(ctx.admin.token))
+      .send({ name: 'Seatly_Shibuya', addresses: ['203.0.113.5', '2001:db8:1::/48'] })
+      .expect(201);
+    expect(created.body).toMatchObject({ name: 'Seatly_Shibuya', addresses: ['203.0.113.5', '2001:db8:1::/48'], includesClient: false });
+
+    await request(app)
+      .put(`/api/admin/stores/${ctx.store.id}/entry-settings`)
+      .set(as(ctx.admin.token))
+      .send({ entryOpenTime: null, entryCloseTime: null, wifiIds: [created.body.id] })
+      .expect(200);
+
+    await request(app)
+      .patch(`${url}/${created.body.id}`)
+      .set(as(ctx.admin.token))
+      .send({ name: 'Seatly_Shibuya_5G', addresses: ['127.0.0.1'] })
+      .expect(200);
+
+    const list = await request(app).get(url).set(as(ctx.admin.token)).expect(200);
+    const item = list.body.networks.find((n: { id: string }) => n.id === created.body.id);
+    expect(item).toMatchObject({ name: 'Seatly_Shibuya_5G', addresses: ['127.0.0.1'], includesClient: true });
+    expect(item.stores).toEqual([{ id: ctx.store.id, name: 'テスト店' }]);
+    expect(list.body.clientIp).toBe('127.0.0.1');
+
+    await request(app).delete(`${url}/${created.body.id}`).set(as(ctx.admin.token)).expect(204);
+    const store = await prisma.store.findUniqueOrThrow({ where: { id: ctx.store.id }, include: { wifiNetworks: true } });
+    // 削除したWi-Fiは店舗の選択からも外れる
+    expect(store.wifiNetworks).toEqual([]);
+  });
+
+  it('rejects bad input, duplicate names and non-admins', async () => {
+    await request(app).post(url).set(as(ctx.admin.token)).send({ name: 'x', addresses: [] }).expect(400);
+    await request(app).post(url).set(as(ctx.admin.token)).send({ name: 'x', addresses: ['not-an-ip'] }).expect(400);
+    await request(app).post(url).set(as(ctx.admin.token)).send({ name: 'テストWi-Fi', addresses: ['10.0.0.1'] }).expect(409);
+    await request(app).get(url).set(as(ctx.staff.token)).expect(403);
+  });
+});
+

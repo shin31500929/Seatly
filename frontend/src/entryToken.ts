@@ -16,7 +16,3 @@ export function captureEntryTokenFromUrl(): void {
 export function getEntryToken(): string {
   return sessionStorage.getItem(KEY) ?? '';
 }
-
-export function saveEntryToken(token: string): void {
-  sessionStorage.setItem(KEY, token);
-}

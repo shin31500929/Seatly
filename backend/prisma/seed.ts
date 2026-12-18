@@ -36,8 +36,13 @@ async function main() {
       id: 'default-store',
       name: 'タリーズ渋谷店',
       layoutJson: JSON.stringify({ width: 360, height: 640, bg: '/layout/shibuya.svg' }),
-      // 開発用: ローカル/LAN からの接続を「店舗Wi-Fi」とみなす。本番は店舗回線の実IPを設定すること
-      entryNetworks: '127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16',
+      // 開発用: ローカル/LAN からの接続を「店舗Wi-Fi」とみなす。本番は店舗回線の実IPを登録すること
+      wifiNetworks: {
+        connectOrCreate: {
+          where: { name: '開発用（localhost/LAN）' },
+          create: { name: '開発用（localhost/LAN）', addresses: '127.0.0.1,::1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16' },
+        },
+      },
       seats: {
         create: [
           { code: 'C-01', type: SeatType.COUNTER, x: 32, y: 90 },
@@ -66,7 +71,7 @@ async function main() {
   const frontendUrl = process.env.CORS_ORIGIN?.split(',')[0] ?? 'http://localhost:5173';
   console.log(`入店QRトークン (${store.name}): ${entryToken}`);
   console.log(`入店URL: ${frontendUrl}/?entry=${encodeURIComponent(entryToken)}`);
-  console.log('※開発用に localhost/LAN からの接続を店舗Wi-Fiとして登録しています（店員画面の「入店設定」で変更可）。');
+  console.log('※開発用に localhost/LAN からの接続を店舗Wi-Fiとして登録しています（管理画面の「Wi-Fi」と店員画面の「入店設定」で変更可）。');
 }
 
 main().finally(() => prisma.$disconnect());

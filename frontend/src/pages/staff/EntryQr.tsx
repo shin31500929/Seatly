@@ -92,7 +92,7 @@ export function EntryQr() {
             </button>
             <p className="muted small">
               このQRコードは店舗ごとに固定です。店舗Wi-Fiに接続していないと利用開始できないため、写真で持ち出されても店外からは使えません。
-              受付時間: {formatEntryHours(current.info)}／店舗Wi-Fi: {current.info.entryNetworks.length ? `${current.info.entryNetworks.length}件登録済み` : '未登録'}（
+              受付時間: {formatEntryHours(current.info)}／店舗Wi-Fi: {current.info.wifiNetworks.length ? current.info.wifiNetworks.map((w) => w.name).join('、') : '未設定'}（
               <Link to="/staff/entry-settings">入店設定</Link>）
             </p>
           </div>

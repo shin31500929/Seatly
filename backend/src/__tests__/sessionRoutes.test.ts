@@ -16,10 +16,13 @@ async function setup() {
   await prisma.session.deleteMany();
   await prisma.seat.deleteMany();
   await prisma.store.deleteMany();
+  await prisma.wifiNetwork.deleteMany();
   await prisma.user.deleteMany();
   await prisma.stampDesign.deleteMany();
 
-  const store = await prisma.store.create({ data: { name: 'テスト店', layoutJson: '{}', entryNetworks: '127.0.0.1,::1' } });
+  const store = await prisma.store.create({
+    data: { name: 'テスト店', layoutJson: '{}', wifiNetworks: { create: { name: 'テストWi-Fi', addresses: '127.0.0.1,::1' } } },
+  });
   const seat = await prisma.seat.create({ data: { storeId: store.id, code: 'A1', type: SeatType.COUNTER, x: 0, y: 0 } });
   const users = await Promise.all(
     ['r1', 'r2'].map((n) => prisma.user.create({ data: { email: `${n}@test.local`, passwordHash: 'x', name: n } })),
@@ -34,19 +37,45 @@ beforeEach(async () => {
   ctx = await setup();
 });
 
+describe('entry verify (QR scan)', () => {
+  const verify = (entryToken: string) =>
+    request(app).post('/api/entry/verify').set('Authorization', `Bearer ${ctx.tokens[0]}`).send({ entryToken });
+
+  it('confirms a valid QR scanned from the store Wi-Fi', async () => {
+    const res = await verify(ctx.body.entryToken).expect(200);
+    expect(res.body).toMatchObject({ result: 'ok', storeId: ctx.store.id, storeName: 'テスト店' });
+  });
+
+  it('says when the phone is not on the store Wi-Fi', async () => {
+    await prisma.wifiNetwork.updateMany({ data: { addresses: '203.0.113.0/24' } });
+    expect((await verify(ctx.body.entryToken)).body.result).toBe('not_on_store_wifi');
+  });
+
+  it('rejects forged or unknown QR codes without naming a store', async () => {
+    const forged = await verify(`store:${ctx.store.id}:${'0'.repeat(64)}`);
+    expect(forged.body).toEqual({ result: 'invalid' });
+    expect((await verify('store:no-such-store:abc')).body).toEqual({ result: 'invalid' });
+    expect((await verify('hello')).body).toEqual({ result: 'invalid' });
+  });
+
+  it('requires login', async () => {
+    await request(app).post('/api/entry/verify').send({ entryToken: ctx.body.entryToken }).expect(401);
+  });
+});
+
 describe('session routes', () => {
   const start = (body: object) =>
     request(app).post('/api/sessions/start').set('Authorization', `Bearer ${ctx.tokens[0]}`).send({ ...ctx.body, ...body });
 
   it('rejects check-in when the client is not on the store Wi-Fi', async () => {
-    await prisma.store.update({ where: { id: ctx.store.id }, data: { entryNetworks: '203.0.113.0/24' } });
+    await prisma.wifiNetwork.updateMany({ data: { addresses: '203.0.113.0/24' } });
     const res = await start({});
     expect(res.status).toBe(403);
     expect(res.body.message).toBe('Not on store Wi-Fi');
   });
 
   it('rejects check-in while the store has no Wi-Fi registered', async () => {
-    await prisma.store.update({ where: { id: ctx.store.id }, data: { entryNetworks: '' } });
+    await prisma.store.update({ where: { id: ctx.store.id }, data: { wifiNetworks: { set: [] } } });
     const res = await start({});
     expect(res.status).toBe(403);
     expect(res.body.message).toBe('Store Wi-Fi not configured');
