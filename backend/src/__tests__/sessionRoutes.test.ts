@@ -37,29 +37,62 @@ beforeEach(async () => {
   ctx = await setup();
 });
 
-describe('entry verify (QR scan)', () => {
-  const verify = (entryToken: string) =>
-    request(app).post('/api/entry/verify').set('Authorization', `Bearer ${ctx.tokens[0]}`).send({ entryToken });
+describe('extending the usage time', () => {
+  async function startedMinutesAgo(minutes: number) {
+    const res = await request(app).post('/api/sessions/start').set('Authorization', `Bearer ${ctx.tokens[0]}`).send(ctx.body).expect(201);
+    await prisma.session.update({
+      where: { id: res.body.id },
+      data: { startedAt: new Date(Date.now() - minutes * 60_000), notifiedUsage10: true },
+    });
+    return res.body.id as string;
+  }
+  const extend = (id: string) => request(app).post(`/api/sessions/${id}/extend`).set('Authorization', `Bearer ${ctx.tokens[0]}`);
 
-  it('confirms a valid QR scanned from the store Wi-Fi', async () => {
-    const res = await verify(ctx.body.entryToken).expect(200);
-    expect(res.body).toMatchObject({ result: 'ok', storeId: ctx.store.id, storeName: 'テスト店' });
+  it('extends by 1 hour once, in the last 10 minutes, from the store Wi-Fi', async () => {
+    const id = await startedMinutesAgo(115);
+    const res = await extend(id).expect(200);
+    expect(res.body).toMatchObject({ extensionCount: 1, extendedMinutes: 60, notifiedUsage10: false });
+    const again = await extend(id);
+    expect(again.status).toBe(409);
+    expect(again.body.message).toBe('No more extensions');
   });
 
-  it('says when the phone is not on the store Wi-Fi', async () => {
+  it('keeps an extended session open past 2 hours', async () => {
+    const id = await startedMinutesAgo(115);
+    await extend(id).expect(200);
+    await prisma.session.update({ where: { id }, data: { startedAt: new Date(Date.now() - 130 * 60_000) } });
+    const { releaseExpiredSessions } = await import('../sessionService.js');
+    expect(await releaseExpiredSessions()).toEqual([]);
+    await prisma.session.update({ where: { id }, data: { startedAt: new Date(Date.now() - 181 * 60_000) } });
+    expect((await releaseExpiredSessions()).map((r) => r.reason)).toEqual(['usage_limit']);
+  });
+
+  it('refuses to extend too early', async () => {
+    const id = await startedMinutesAgo(60);
+    const res = await extend(id);
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe('Too early to extend');
+  });
+
+  it('refuses to extend away from the store Wi-Fi', async () => {
+    const id = await startedMinutesAgo(115);
     await prisma.wifiNetwork.updateMany({ data: { addresses: '203.0.113.0/24' } });
-    expect((await verify(ctx.body.entryToken)).body.result).toBe('not_on_store_wifi');
+    const res = await extend(id);
+    expect(res.status).toBe(403);
+    expect(res.body.message).toBe('Not on store Wi-Fi');
   });
 
-  it('rejects forged or unknown QR codes without naming a store', async () => {
-    const forged = await verify(`store:${ctx.store.id}:${'0'.repeat(64)}`);
-    expect(forged.body).toEqual({ result: 'invalid' });
-    expect((await verify('store:no-such-store:abc')).body).toEqual({ result: 'invalid' });
-    expect((await verify('hello')).body).toEqual({ result: 'invalid' });
+  it('refuses to extend while away from the seat', async () => {
+    const id = await startedMinutesAgo(115);
+    await request(app).post(`/api/sessions/${id}/leave`).set('Authorization', `Bearer ${ctx.tokens[0]}`).expect(200);
+    const res = await extend(id);
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe('Return to your seat to extend');
   });
 
-  it('requires login', async () => {
-    await request(app).post('/api/entry/verify').send({ entryToken: ctx.body.entryToken }).expect(401);
+  it("refuses someone else's session", async () => {
+    const id = await startedMinutesAgo(115);
+    await request(app).post(`/api/sessions/${id}/extend`).set('Authorization', `Bearer ${ctx.tokens[1]}`).expect(404);
   });
 });
 

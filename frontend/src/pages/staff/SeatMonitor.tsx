@@ -160,7 +160,7 @@ export function SeatMonitor() {
               </ul>
             )}
             <p className="muted small">
-              利用{limits.usageMinutes / 60}時間・離席{limits.awayMinutes}分を過ぎた席は、1分以内に自動で解放されます。
+              利用{limits.usageMinutes / 60}時間（延長した席は延長分を含む）・離席{limits.awayMinutes}分を過ぎた席は、1分以内に自動で解放されます。
             </p>
           </section>
         </>

@@ -184,6 +184,23 @@ describe('releaseExpiredSessions', () => {
 });
 
 describe('runSchedulerTick', () => {
+  it('tells the customer how to extend 10 minutes before the end, Wi-Fi or not', async () => {
+    const now = new Date('2026-01-01T12:00:00Z');
+    const { store, seat, users } = await fixture();
+    const s = await seatedSession(users[0].id, store.id, seat.id, { startedMinAgo: 112 }, now);
+
+    await runSchedulerTick(now);
+    const notice = await prisma.notification.findFirstOrThrow({ where: { userId: users[0].id, kind: 'usage_10' } });
+    expect(notice.message).toBe('利用終了まで10分です。延長する場合は、Wi-Fiに接続し、延長ボタンを押してください');
+
+    // 延長済みなら、延長後の10分前には延長の案内を付けない
+    await prisma.notification.deleteMany();
+    await prisma.session.update({ where: { id: s.id }, data: { extensionCount: 1, extendedMinutes: 60, notifiedUsage10: false } });
+    await runSchedulerTick(new Date(now.getTime() + 60 * MIN));
+    const later = await prisma.notification.findFirstOrThrow({ where: { userId: users[0].id, kind: 'usage_10' } });
+    expect(later.message).toBe('利用終了まで10分です');
+  });
+
   it('sends the end notice and then frees the seat in the same tick', async () => {
     const now = new Date('2026-01-01T12:00:00Z');
     const { store, seat, users } = await fixture();

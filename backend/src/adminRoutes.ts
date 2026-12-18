@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from './lib/prisma.js';
 import { getSocket } from './socket.js';
+import { displayName, nameKey } from './customerAuth.js';
 import { isOnStoreNetwork, isValidNetwork, normalizeIp, splitNetworks } from './entryAuth.js';
 
 /**
@@ -145,7 +146,7 @@ adminRouter.delete('/seats/:seatId', async (req, res) => {
 
 // ---- アカウント ----
 
-const userSelect = { id: true, email: true, name: true, role: true, createdAt: true } as const;
+const userSelect = { id: true, email: true, name: true, birthDate: true, role: true, createdAt: true } as const;
 
 adminRouter.get('/users', async (req, res) => {
   const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
@@ -211,12 +212,36 @@ adminRouter.patch('/users/:userId', async (req, res) => {
     return;
   }
   const { password: plain, ...data } = parsed.data;
-  const user = await prisma.user.update({
-    where: { id: userId },
-    data: { ...data, ...(plain ? { passwordHash: await bcrypt.hash(plain, 10) } : {}) },
-    select: userSelect,
-  });
-  res.json(user);
+  const customerLogin = exists.birthDate !== null && exists.email === null;
+  // メールアドレスのない（生年月日でログインする）お客さまは店員・管理者にできない
+  if (customerLogin && data.role && data.role !== Role.USER) {
+    res.status(400).json({ message: 'Customer account has no email' });
+    return;
+  }
+  // お客さまはパスワードを持たない（フルネーム＋生年月日でログイン）
+  if (customerLogin && plain) {
+    res.status(400).json({ message: 'Customer account has no password' });
+    return;
+  }
+  try {
+    const user = await prisma.user.update({
+      where: { id: userId },
+      data: {
+        ...data,
+        // お客さまの名前を変えたら照合用の名前も変える
+        ...(data.name && customerLogin ? { name: displayName(data.name), nameKey: nameKey(data.name) } : {}),
+        ...(plain ? { passwordHash: await bcrypt.hash(plain, 10) } : {}),
+      },
+      select: userSelect,
+    });
+    res.json(user);
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      res.status(409).json({ message: 'Already registered' });
+      return;
+    }
+    throw error;
+  }
 });
 
 // ---- 店舗Wi-Fi ----

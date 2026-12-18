@@ -14,9 +14,10 @@ async function main() {
   const passwordHash = await bcrypt.hash('password123', 10);
 
   await prisma.user.upsert({
-    where: { email: 'user@tullys.local' },
+    where: { nameKey_birthDate: { nameKey: '山田花子', birthDate: '1990-01-01' } },
     update: {},
-    create: { email: 'user@tullys.local', passwordHash, role: Role.USER, name: '一般利用者' },
+    // デモ利用者: フルネーム「山田 花子」・生年月日 1990-01-01 でログイン
+    create: { name: '山田 花子', nameKey: '山田花子', birthDate: '1990-01-01', role: Role.USER },
   });
   await prisma.user.upsert({
     where: { email: 'staff@tullys.local' },

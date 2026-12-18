@@ -4,7 +4,7 @@ import { Role } from '@prisma/client';
 import { config } from './config.js';
 import { prisma } from './lib/prisma.js';
 
-export type AuthUser = { id: string; role: Role; email: string; name: string };
+export type AuthUser = { id: string; role: Role; email: string | null; name: string };
 
 declare module 'express-serve-static-core' {
   interface Request {
