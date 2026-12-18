@@ -270,7 +270,6 @@ function StampAward({ stamp, guest, onClose }: { stamp: StampDesign | null; gues
         ) : (
           <p className="muted">お席を解放しました。</p>
         )}
-        {guest ? <p className="muted small">次回は新規登録すると、ご利用ごとにスタンプを集められます。</p> : null}
         <div className="row">
           <button className={guest ? 'btn primary grow' : 'btn grow'} onClick={onClose}>
             閉じる

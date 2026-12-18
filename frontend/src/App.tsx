@@ -3,7 +3,7 @@ import { useAuth } from './authContext';
 import { History } from './pages/History';
 import { Home } from './pages/Home';
 import { Login } from './pages/Login';
-import { Stamps } from './pages/Stamps';
+import { GuestStamps, Stamps } from './pages/Stamps';
 import { Staff } from './pages/staff/Staff';
 import { Admin } from './pages/admin/Admin';
 import { PORTALS, homeFor, portalFor, portalForPath } from './portal';
@@ -88,7 +88,7 @@ function App() {
             <NavLink to="/" end>
               座席
             </NavLink>
-            {user.guest ? null : <NavLink to="/stamps">スタンプ</NavLink>}
+            <NavLink to="/stamps">スタンプ</NavLink>
             <NavLink to="/history">履歴</NavLink>
           </>
         )}
@@ -98,7 +98,7 @@ function App() {
         <Route path={PORTALS.staff.path} element={<AfterLogin role={user.role} />} />
         <Route path={PORTALS.admin.path} element={<AfterLogin role={user.role} />} />
         <Route path="/" element={isStaff ? toHome : <Home />} />
-        <Route path="/stamps" element={isStaff || user.guest ? toHome : <Stamps />} />
+        <Route path="/stamps" element={isStaff ? toHome : user.guest ? <GuestStamps /> : <Stamps />} />
         <Route path="/collection" element={<Navigate to="/stamps" replace />} />
         <Route path="/history" element={isStaff ? toHome : <History />} />
         <Route path="/staff/*" element={isStaff ? <Staff /> : toHome} />
