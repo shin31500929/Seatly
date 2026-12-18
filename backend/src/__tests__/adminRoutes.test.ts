@@ -121,7 +121,31 @@ describe('admin: stores and seats', () => {
     await request(app).delete(`/api/admin/stores/${created.body.id}`).set(as(ctx.admin.token)).expect(204);
   });
 
-  it('refuses to delete a store that still has seats', async () => {
+  it('deletes a store with its seats but keeps usage history', async () => {
+    const started = await request(app)
+      .post('/api/sessions/start')
+      .set(as(ctx.customer.token))
+      .send({ storeId: ctx.store.id, seatId: ctx.seat.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createSeatQrToken(ctx.seat.id) })
+      .expect(201);
+    // 利用中の席があるあいだは削除できない
+    await request(app).delete(`/api/admin/stores/${ctx.store.id}`).set(as(ctx.admin.token)).expect(409);
+    expect(await prisma.store.count({ where: { id: ctx.store.id } })).toBe(1);
+
+    await request(app).post(`/api/sessions/${started.body.id}/end`).set(as(ctx.customer.token)).expect(200);
+    await request(app).delete(`/api/admin/stores/nope`).set(as(ctx.admin.token)).expect(404);
+    await request(app).delete(`/api/admin/stores/${ctx.store.id}`).set(as(ctx.admin.token)).expect(204);
+
+    expect(await prisma.seat.count({ where: { storeId: ctx.store.id } })).toBe(0);
+    expect(emit).toHaveBeenCalledWith('store:layout-changed', { storeId: ctx.store.id });
+    // 店舗Wi-Fiは他の店舗でも使えるので残す
+    expect(await prisma.wifiNetwork.count()).toBe(1);
+    const history = await request(app).get('/api/history/me').set(as(ctx.customer.token)).expect(200);
+    expect(history.body).toHaveLength(1);
+    expect(history.body[0]).toMatchObject({ seatCode: 'A1', storeName: 'テスト店', sessionId: null });
+  });
+
+  it('refuses to delete a store while a seat is away', async () => {
+    await prisma.seat.update({ where: { id: ctx.seat.id }, data: { state: 'AWAY' } });
     await request(app).delete(`/api/admin/stores/${ctx.store.id}`).set(as(ctx.admin.token)).expect(409);
   });
 
