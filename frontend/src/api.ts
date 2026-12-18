@@ -1,14 +1,27 @@
+import { portalForPath, type Portal } from './portal';
+
 export const API_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 
-const TOKEN_KEY = 'seatly.token';
-
-export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+/**
+ * ログインは画面（お客さま・店員画面・管理画面）ごとに別々に保存する。
+ * 同じブラウザで店員画面と管理画面を同時に開いても、あとからログインした方に前のログインが上書きされない。
+ */
+export function tokenKey(portal: Portal): string {
+  return `seatly.token.${portal}`;
 }
 
-export function setToken(token: string | null): void {
-  if (token) localStorage.setItem(TOKEN_KEY, token);
-  else localStorage.removeItem(TOKEN_KEY);
+/** 今開いている画面（URL）のログイン。 */
+export function currentPortal(): Portal {
+  return portalForPath(window.location.pathname);
+}
+
+export function getToken(portal: Portal = currentPortal()): string | null {
+  return localStorage.getItem(tokenKey(portal));
+}
+
+export function setToken(portal: Portal, token: string | null): void {
+  if (token) localStorage.setItem(tokenKey(portal), token);
+  else localStorage.removeItem(tokenKey(portal));
 }
 
 export class ApiError extends Error {
