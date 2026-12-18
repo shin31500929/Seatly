@@ -48,8 +48,9 @@ async function main() {
         create: [
           { code: 'C-01', type: SeatType.COUNTER, x: 32, y: 90 },
           { code: 'C-02', type: SeatType.COUNTER, x: 82, y: 90 },
-          { code: 'S-01', type: SeatType.SOFA2, x: 200, y: 180 },
-          { code: 'S-02', type: SeatType.SOFA2, x: 250, y: 180 },
+          { code: 'T-01', type: SeatType.TABLE, x: 200, y: 180 },
+          { code: 'T-02', type: SeatType.TABLE, x: 250, y: 180 },
+          { code: 'R-01', type: SeatType.TERRACE, x: 32, y: 200 },
         ],
       },
     },

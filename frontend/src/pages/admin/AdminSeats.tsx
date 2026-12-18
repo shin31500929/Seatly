@@ -14,7 +14,7 @@ const SEAT_SIZE = 44;
 
 type Draft = { code: string; type: SeatType; x: number; y: number };
 
-const PREFIX: Record<SeatType, string> = { COUNTER: 'C', SOFA2: 'S' };
+const PREFIX: Record<SeatType, string> = { COUNTER: 'C', TABLE: 'T', TERRACE: 'R' };
 
 /** Suggests the next free code for a seat type, e.g. C-03 after C-01, C-02. */
 function nextCode(seats: Seat[], type: SeatType): string {

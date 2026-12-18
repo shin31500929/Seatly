@@ -129,7 +129,7 @@ describe('admin: stores and seats', () => {
     const created = await request(app)
       .post(`/api/admin/stores/${ctx.store.id}/seats`)
       .set(as(ctx.admin.token))
-      .send({ code: 'S-01', type: 'SOFA2', x: 120, y: 60 })
+      .send({ code: 'S-01', type: 'TABLE', x: 120, y: 60 })
       .expect(201);
     expect(created.body).toMatchObject({ code: 'S-01', state: 'VACANT' });
     expect(emit).toHaveBeenCalledWith('store:layout-changed', { storeId: ctx.store.id });
@@ -153,7 +153,7 @@ describe('admin: stores and seats', () => {
 
   it('saves the floor plan: floor size and every seat position at once, even for occupied seats', async () => {
     await prisma.store.update({ where: { id: ctx.store.id }, data: { layoutJson: JSON.stringify({ width: 360, height: 640, bg: '/x.svg' }) } });
-    const b = await prisma.seat.create({ data: { storeId: ctx.store.id, code: 'B1', type: SeatType.SOFA2, x: 60, y: 0, state: 'IN_USE' } });
+    const b = await prisma.seat.create({ data: { storeId: ctx.store.id, code: 'B1', type: SeatType.TABLE, x: 60, y: 0, state: 'IN_USE' } });
     const url = `/api/admin/stores/${ctx.store.id}/layout`;
     const body = { width: 400, height: 300, seats: [{ id: ctx.seat.id, x: 16, y: 200 }, { id: b.id, x: 320, y: 24 }] };
 

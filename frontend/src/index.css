@@ -1167,3 +1167,21 @@ select {
   user-select: none;
   -webkit-user-select: none;
 }
+
+/* Check-in: extra seats picked for a group */
+.group-seats {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.group-seats p {
+  margin: 0;
+}
+
+.seat.seat-picked {
+  box-shadow:
+    0 0 0 3px #fff,
+    0 0 0 6px var(--mine);
+  z-index: 1;
+}

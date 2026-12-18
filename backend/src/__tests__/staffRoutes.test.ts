@@ -39,7 +39,7 @@ async function setup() {
   const started = await request(app)
     .post('/api/sessions/start')
     .set('Authorization', `Bearer ${customerToken}`)
-    .send({ storeId: store.id, seatId: a1.id, peopleCount: 2, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createSeatQrToken(a1.id) })
+    .send({ storeId: store.id, seatId: a1.id, peopleCount: 1, gender: 'NO_ANSWER', entryMethod: 'QR', entryToken: createSeatQrToken(a1.id) })
     .expect(201);
 
   return { store, a1, a2, customerToken, staffToken, adminToken, sessionId: started.body.id as string };
@@ -94,7 +94,7 @@ describe('staff routes', () => {
     expect(res.body.seats.map((s: { code: string }) => s.code)).toEqual(['A1', 'A2']);
     const [a1, a2] = res.body.seats;
     expect(a1.state).toBe(SeatState.IN_USE);
-    expect(a1.session).toMatchObject({ id: ctx.sessionId, state: SessionState.ACTIVE, peopleCount: 2, userName: '山田' });
+    expect(a1.session).toMatchObject({ id: ctx.sessionId, state: SessionState.ACTIVE, peopleCount: 1, userName: '山田', seatCodes: ['A1'] });
     expect(a1.session.user).toBeUndefined();
     expect(a2.session).toBeNull();
   });

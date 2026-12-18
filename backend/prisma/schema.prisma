@@ -13,9 +13,11 @@ enum Role {
   ADMIN
 }
 
+/// 席の種類。カウンターは1名用、テーブル・テラスは2名用
 enum SeatType {
   COUNTER
-  SOFA2
+  TABLE
+  TERRACE
 }
 
 enum SeatState {
@@ -104,6 +106,9 @@ model Seat {
   y         Int
   store     Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
   sessions  Session[]
+  /// この席を確保しているセッション（グループで複数席を確保したときは各席に同じセッション）
+  heldById  String?
+  heldBy    Session?  @relation("HeldSeats", fields: [heldById], references: [id], onDelete: SetNull)
 
   @@unique([storeId, code])
 }
@@ -131,7 +136,10 @@ model Session {
   extendedMinutes  Int          @default(0)
   user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   store            Store        @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  /// QRを読み取った席（代表の席）
   seat             Seat         @relation(fields: [seatId], references: [id], onDelete: Cascade)
+  /// 確保しているすべての席（代表の席を含む）
+  heldSeats        Seat[]       @relation("HeldSeats")
   history          UsageHistory?
 }
 

@@ -3,6 +3,7 @@ import { api } from '../api';
 import { formatDuration, formatTime } from '../format';
 import { useNow } from '../useNow';
 import type { CurrentSession, Session, StampDesign } from '../types';
+import { sessionSeats } from '../types';
 
 type Props = {
   current: CurrentSession & { session: Session };
@@ -45,7 +46,7 @@ export function MySessionCard({ current, onChanged, onEnded }: Props) {
       <div className="row between">
         <div>
           <p className="muted">ご利用中の席</p>
-          <h2 className="seat-code">{session.seat.code}</h2>
+          <h2 className="seat-code">{sessionSeats(session).map((s) => s.code).join('・')}</h2>
           <p className="muted">
             {session.store.name}・{session.peopleCount}名・{formatTime(session.startedAt)}から
           </p>

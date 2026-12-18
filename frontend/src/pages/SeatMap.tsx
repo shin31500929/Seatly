@@ -6,7 +6,8 @@ type Props = {
   width: number;
   /** Floor depth set in the admin layout editor. With it the whole floor is shown as laid out. */
   height?: number;
-  mySeatId: string | null;
+  /** The customer's seat, or every seat their group holds. */
+  mySeatId: string | string[] | null;
   /** true: vacant seats can be tapped (customer). A function decides per seat (staff). */
   selectable: boolean | ((seat: Seat) => boolean);
   onSelect: (seat: Seat) => void;
@@ -34,13 +35,14 @@ export function SeatMap({ seats, width, height: floorHeight, mySeatId, selectabl
   return (
     <div className="seat-map" style={{ aspectRatio: `${w} / ${height}` }}>
       {seats.map((seat) => {
-        const mine = seat.id === mySeatId;
+        const mine = Array.isArray(mySeatId) ? mySeatId.includes(seat.id) : seat.id === mySeatId;
         const available = typeof selectable === 'function' ? selectable(seat) : selectable && seat.state === 'VACANT';
         const note = seatNote?.(seat);
         const extra = seatClass?.(seat);
         return (
           <button
             key={seat.id}
+            type="button"
             className={`seat seat-${seat.state.toLowerCase()}${mine ? ' seat-mine' : ''}${extra ? ` ${extra}` : ''}`}
             style={{
               left: `${(seat.x / w) * 100}%`,

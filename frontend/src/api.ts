@@ -63,6 +63,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   'Wrong login page': 'このアカウントはこのページからはログインできません。',
   'Seat not vacant': 'この席はすでに他の方が利用しています。空いている席のQRコードを読み取ってください。',
   'Already using a seat': 'すでに利用中の席があります。',
+  'Seats do not fit the party size': '人数に合う席数ではありません。人数分の席（人数以上の最初の偶数人数分まで）を選んでください。',
   'Entry authentication failed': '席のQRコードを確認できませんでした。利用する席のQRコードを読み取り直してください。',
   'Unknown seat QR code': 'このQRコードの席は見つかりませんでした。席に貼ってあるQRコードを読み取り直してください。',
   'No more extensions': '延長できる回数の上限に達しています。',

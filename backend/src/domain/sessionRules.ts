@@ -1,3 +1,4 @@
+import { SeatType } from '@prisma/client';
 import { config } from '../config.js';
 
 export type SessionNotice = 'usage_10' | 'usage_5' | 'usage_end' | 'away_10' | 'away_5' | 'away_end' | 'overdue';
@@ -43,4 +44,17 @@ export function seatColor(state: 'VACANT' | 'IN_USE' | 'AWAY'): 'green' | 'red' 
   if (state === 'VACANT') return 'green';
   if (state === 'IN_USE') return 'red';
   return 'yellow';
+}
+
+/** 席の定員。カウンターは1名、テーブル・テラスは2名。 */
+export function seatCapacity(type: SeatType): number {
+  return type === SeatType.COUNTER ? 1 : 2;
+}
+
+/**
+ * 人数に対して確保できる席の定員の合計の範囲。
+ * 全員が座れる数以上、かつ「人数以上の最初の偶数」まで（例: 1名→1〜2、3名→3〜4、4名→4）。
+ */
+export function capacityRangeFor(peopleCount: number): { min: number; max: number } {
+  return { min: peopleCount, max: peopleCount % 2 === 0 ? peopleCount : peopleCount + 1 };
 }

@@ -4,7 +4,7 @@ import { api } from '../api';
 import { getEntryToken } from '../entryToken';
 import { useSeatSocket } from '../useSeatSocket';
 import type { AppNotification, CurrentSession, Seat, Session, StampDesign, Store } from '../types';
-import { RARITY_LABEL } from '../types';
+import { RARITY_LABEL, sessionSeats } from '../types';
 import { CheckInSheet } from './CheckInSheet';
 import { MySessionCard } from './MySessionCard';
 import { SeatLegend, SeatMap } from './SeatMap';
@@ -125,7 +125,8 @@ export function Home() {
   function handleStarted(started: Session) {
     setSelected(null);
     setNotice('');
-    setSeats((prev) => prev.map((s) => (s.id === started.seatId ? { ...s, state: 'IN_USE' } : s)));
+    const taken = sessionSeats(started).map((s) => s.id);
+    setSeats((prev) => prev.map((s) => (taken.includes(s.id) ? { ...s, state: 'IN_USE' } : s)));
     void loadCurrent();
   }
 
@@ -200,7 +201,7 @@ export function Home() {
             seats={seats}
             width={store.layoutJson.width ?? 360}
             height={store.layoutJson.height}
-            mySeatId={session?.seatId ?? null}
+            mySeatId={session ? sessionSeats(session).map((s) => s.id) : null}
             selectable={false}
             onSelect={() => undefined}
             seatClass={(seat) => (!session && seat.id === scannedSeat?.id ? 'seat-scanned' : '')}
@@ -213,7 +214,9 @@ export function Home() {
 
       {selected && store && entryToken ? (
         <CheckInSheet
-          seat={selected}
+          seat={seats.find((s) => s.id === selected.id) ?? selected}
+          seats={seats}
+          layout={{ width: store.layoutJson.width ?? 360, height: store.layoutJson.height }}
           entryToken={entryToken}
           storeId={store.id}
           usageMinutes={current?.limits.usageMinutes ?? 120}

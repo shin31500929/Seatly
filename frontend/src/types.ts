@@ -1,6 +1,6 @@
 export type Role = 'USER' | 'STAFF' | 'ADMIN';
 export type SeatState = 'VACANT' | 'IN_USE' | 'AWAY';
-export type SeatType = 'COUNTER' | 'SOFA2';
+export type SeatType = 'COUNTER' | 'TABLE' | 'TERRACE';
 export type SessionState = 'ACTIVE' | 'AWAY' | 'ENDED' | 'FORCE_ENDED';
 export type Gender = 'MALE' | 'FEMALE' | 'OTHER' | 'NO_ANSWER';
 export type Rarity = 'COMMON' | 'RARE' | 'ULTRA_RARE';
@@ -35,8 +35,16 @@ export type Session = {
   extensionCount: number;
   extendedMinutes: number;
   seat: Seat;
+  /** グループで確保しているすべての席（代表の席を含む） */
+  heldSeats?: Seat[];
   store: { id: string; name: string };
 };
+
+/** セッションが確保している席。QRを読み取った席を先頭にする。 */
+export function sessionSeats(session: Pick<Session, 'seat' | 'heldSeats'>): Seat[] {
+  const others = (session.heldSeats ?? []).filter((s) => s.id !== session.seat.id).sort((a, b) => a.code.localeCompare(b.code));
+  return [session.seat, ...others];
+}
 
 export type SessionLimits = {
   usageMinutes: number;
@@ -95,9 +103,20 @@ export const SEAT_STATE_LABEL: Record<SeatState, string> = {
 };
 
 export const SEAT_TYPE_LABEL: Record<SeatType, string> = {
-  COUNTER: 'カウンター',
-  SOFA2: 'ソファ(2名)',
+  COUNTER: 'カウンター(1名)',
+  TABLE: 'テーブル(2名)',
+  TERRACE: 'テラス(2名)',
 };
+
+/** 席の定員。カウンターは1名、テーブル・テラスは2名（backend の seatCapacity と同じ）。 */
+export function seatCapacity(type: SeatType): number {
+  return type === 'COUNTER' ? 1 : 2;
+}
+
+/** 人数に対して確保できる席の定員の合計: 人数以上、人数以上の最初の偶数まで。 */
+export function capacityRangeFor(peopleCount: number): { min: number; max: number } {
+  return { min: peopleCount, max: peopleCount % 2 === 0 ? peopleCount : peopleCount + 1 };
+}
 
 export const ROLE_LABEL: Record<Role, string> = {
   USER: '利用者',
@@ -123,6 +142,8 @@ export type StaffSeatSession = {
   awayStartedAt: string | null;
   extendedMinutes: number;
   userName: string;
+  /** グループで確保している席すべての番号 */
+  seatCodes: string[];
 };
 
 export type StaffSeat = Seat & { session: StaffSeatSession | null };
