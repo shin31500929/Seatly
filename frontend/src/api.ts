@@ -55,6 +55,10 @@ export async function api<T>(path: string, init: { method?: string; body?: unkno
 }
 
 const ERROR_MESSAGES: Record<string, string> = {
+  'Invalid customer credentials': 'お名前または生年月日が違います。はじめての方は「新規登録」から登録してください。',
+  'Already registered': 'このお名前と生年月日はすでに登録されています。ログインしてください。',
+  'Customer account has no email': 'お客さまのアカウントは店員・管理者にできません。',
+  'Customer account has no password': 'お客さまのアカウントにはパスワードがありません。',
   'Invalid credentials': 'メールアドレスまたはパスワードが違います。',
   'Wrong login page': 'このアカウントはこのページからはログインできません。',
   'Seat not vacant': 'この席はすでに他の方が利用しています。別の席を選んでください。',

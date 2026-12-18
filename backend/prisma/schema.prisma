@@ -52,14 +52,21 @@ enum Rarity {
 
 model User {
   id           String             @id @default(cuid())
-  email        String             @unique
-  passwordHash String
+  /// 店員・管理者のログインID。お客さまは持たない（フルネーム＋生年月日でログイン）
+  email        String?            @unique
+  /// 店員・管理者のパスワード。お客さまは持たない
+  passwordHash String?
   name         String
+  /// お客さまのログイン用: 生年月日（YYYY-MM-DD）と、空白を除いて正規化したフルネーム
+  birthDate    String?
+  nameKey      String?
   role         Role               @default(USER)
   sessions     Session[]
   stamps       StampAcquisition[]
   histories    UsageHistory[]
   createdAt    DateTime           @default(now())
+
+  @@unique([nameKey, birthDate])
 }
 
 model Store {

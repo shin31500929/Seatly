@@ -4,9 +4,13 @@ import { detectAwayNotice, detectUsageNotice } from './domain/sessionRules.js';
 import { getSocket } from './socket.js';
 import { notifyUser } from './notifications.js';
 import { releaseExpiredSessions } from './sessionService.js';
+import { config } from './config.js';
 
-function usageMessage(kind: string): string {
-  if (kind === 'usage_10') return '利用終了まで10分です';
+/** 延長できる人への案内（残り10分の通知に付ける。Wi-Fi接続の有無に関係なく送る） */
+export const EXTEND_HINT = '延長する場合は、Wi-Fiに接続し、延長ボタンを押してください';
+
+function usageMessage(kind: string, canExtend = false): string {
+  if (kind === 'usage_10') return canExtend ? `利用終了まで10分です。${EXTEND_HINT}` : '利用終了まで10分です';
   if (kind === 'usage_5') return '利用終了まで5分です';
   if (kind === 'usage_end') return '利用時間が終了しました';
   return '利用時間を超過しています';
@@ -35,7 +39,8 @@ export async function runSchedulerTick(now: Date = new Date()): Promise<void> {
 
     if (usageNotice === 'usage_10' && !session.notifiedUsage10) {
       await prisma.session.update({ where: { id: session.id }, data: { notifiedUsage10: true } });
-      await notifyUser(session.userId, usageNotice, usageMessage(usageNotice));
+      const canExtend = session.extensionCount < config.maxExtensions;
+      await notifyUser(session.userId, usageNotice, usageMessage(usageNotice, canExtend));
     }
     if (usageNotice === 'usage_5' && !session.notifiedUsage5) {
       await prisma.session.update({ where: { id: session.id }, data: { notifiedUsage5: true } });

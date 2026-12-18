@@ -68,7 +68,8 @@ export function MySessionCard({ current, onChanged, onEnded }: Props) {
           ) : (
             <>
               <p className="small">
-                店舗Wi-Fiに接続した状態で、利用時間を{formatMinutes(limits.extensionMinutes)}延長できます（{limits.maxExtensions}回まで）。
+                利用時間を{formatMinutes(limits.extensionMinutes)}延長できます（{limits.maxExtensions}回まで）。
+                <strong>延長する場合は、Wi-Fiに接続し、延長ボタンを押してください。</strong>
               </p>
               <button className="btn primary" onClick={() => act('extend')} disabled={busy}>
                 {busy ? '処理中…' : `${formatMinutes(limits.extensionMinutes)}延長する`}

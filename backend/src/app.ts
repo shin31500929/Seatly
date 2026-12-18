@@ -8,6 +8,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from './lib/prisma.js';
 import { requireAuth, requireRole, signJwt } from './auth.js';
+import { customerCredentialsSchema, displayName, nameKey } from './customerAuth.js';
 import {
   checkEntry,
   checkStoreWifi,
@@ -83,35 +84,43 @@ const authLimiter = rateLimit({
   skip: () => process.env.NODE_ENV === 'test',
 });
 
-const registerSchema = z.object({
-  name: z.string().trim().min(1).max(40),
-  email: z.string().trim().toLowerCase().email().max(254),
-  // bcrypt は72バイトを超える部分を無視するため上限を設ける
-  password: z.string().min(8).max(72),
-});
-
-/** 利用者の新規登録。作成されるのは常に一般利用者（店員・管理者は管理者コンソールで作成）。 */
+/**
+ * お客さまの新規登録（フルネーム＋生年月日）。作成されるのは常に一般利用者。
+ * 同じ名前・生年月日の組み合わせは1人だけ登録できる。
+ */
 app.post('/api/auth/register', authLimiter, async (req, res) => {
-  const parsed = registerSchema.safeParse(req.body);
+  const parsed = customerCredentialsSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ message: 'Invalid registration', issues: parsed.error.issues.map((i) => i.path.join('.')) });
     return;
   }
-  const exists = await prisma.user.findUnique({ where: { email: parsed.data.email } });
+  const key = nameKey(parsed.data.name);
+  const exists = await prisma.user.findUnique({ where: { nameKey_birthDate: { nameKey: key, birthDate: parsed.data.birthDate } } });
   if (exists) {
-    res.status(409).json({ message: 'Email already registered' });
+    res.status(409).json({ message: 'Already registered' });
     return;
   }
   const user = await prisma.user.create({
-    data: {
-      email: parsed.data.email,
-      name: parsed.data.name,
-      passwordHash: await bcrypt.hash(parsed.data.password, 10),
-      role: Role.USER,
-    },
+    data: { name: displayName(parsed.data.name), nameKey: key, birthDate: parsed.data.birthDate, role: Role.USER },
   });
   const token = signJwt({ id: user.id, role: user.role, email: user.email, name: user.name });
   res.status(201).json({ token, role: user.role, name: user.name });
+});
+
+/** お客さまのログイン（フルネーム＋生年月日）。 */
+app.post('/api/auth/customer-login', authLimiter, async (req, res) => {
+  const parsed = customerCredentialsSchema.safeParse(req.body);
+  const user = parsed.success
+    ? await prisma.user.findUnique({
+        where: { nameKey_birthDate: { nameKey: nameKey(parsed.data.name), birthDate: parsed.data.birthDate } },
+      })
+    : null;
+  if (!user || user.role !== Role.USER) {
+    res.status(401).json({ message: 'Invalid customer credentials' });
+    return;
+  }
+  const token = signJwt({ id: user.id, role: user.role, email: user.email, name: user.name });
+  res.json({ token, role: user.role, name: user.name });
 });
 
 const PORTAL_ROLES: Record<'user' | 'staff' | 'admin', Role[]> = {
@@ -139,7 +148,7 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
     return;
   }
 
-  const ok = await bcrypt.compare(parsed.data.password, user.passwordHash);
+  const ok = user.passwordHash !== null && (await bcrypt.compare(parsed.data.password, user.passwordHash));
   if (!ok) {
     res.status(401).json({ message: 'Invalid credentials' });
     return;

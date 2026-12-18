@@ -107,7 +107,9 @@ export const ROLE_LABEL: Record<Role, string> = {
 
 export type AdminUser = {
   id: string;
-  email: string;
+  /** お客さまはメールアドレスを持たない（フルネーム＋生年月日でログイン） */
+  email: string | null;
+  birthDate: string | null;
   name: string;
   role: Role;
   createdAt: string;

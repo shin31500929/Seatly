@@ -13,7 +13,7 @@
 - Socket.IOでリアルタイム更新。
 
 ## 2. 機能一覧
-- 認証: JWTログイン（利用者・店員・管理者で別々のログイン画面）、利用者の新規登録（名前・メール・パスワード）
+- 認証: JWTログイン（利用者・店員・管理者で別々のログイン画面）、利用者はフルネーム＋生年月日で新規登録・ログイン（パスワードなし）。店員・管理者はメールアドレス＋パスワード
 - 入店認証: 店内QR（店舗Wi-Fiの接続元IPと受付時間で制限）
 - 座席管理: 店舗別レイアウト、座席選択、状態更新
 - セッション管理: 利用開始/離席/復帰/終了/強制解放
@@ -88,7 +88,8 @@ User 1---* Notification
 - `Notification(userId, kind, message)`
 
 ## 9. API設計
-- `POST /api/auth/register`（利用者の新規登録。作成されるのは常に一般利用者）
+- `POST /api/auth/register`（利用者の新規登録 `{ name, birthDate }`。作成されるのは常に一般利用者。同じ名前・生年月日は409 `Already registered`。名前は空白・全角半角の違いを吸収して照合）
+- `POST /api/auth/customer-login`（利用者のログイン `{ name, birthDate }`。不一致は401 `Invalid customer credentials`）
 - `POST /api/auth/login`（`portal`: `user` / `staff` / `admin` を付けると、その画面に合わない役割のアカウントは 403 `Wrong login page`。管理者は店員画面からも入れる）
 - `GET /api/stores`
 - `GET /api/stores/:storeId/seats`
@@ -120,6 +121,7 @@ User 1---* Notification
 ### 利用時間の延長
 - `POST /api/sessions/:id/extend`。残り10分以下（`extendWindowMinutes`）になったら、着席中（離席中は不可）に1時間（`extensionMinutes`）延長できる。1回まで（`maxExtensions`）。設定は `backend/src/config.ts`。
 - 延長時も店舗Wi-Fiからの接続をサーバーで確認する（`Not on store Wi-Fi` で403）。店舗Wi-Fiの確認は「席の確保」と「延長」のときだけ行う。
+- 残り10分の通知は、Wi-Fi接続の有無に関係なく「延長する場合は、Wi-Fiに接続し、延長ボタンを押してください」と案内する（延長できる人のみ）。
 - 延長すると残り10分・5分・終了の通知がもう一度届く。自動解放は延長後の終了時刻で行う。
 
 ### 入店条件（店舗ごと）
@@ -248,6 +250,6 @@ npm run dev
 ```
 
 ### デモアカウント
-- user@tullys.local / password123
+- 利用者: 山田 花子 / 1990-01-01（フルネーム＋生年月日）
 - staff@tullys.local / password123
 - admin@tullys.local / password123

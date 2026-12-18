@@ -37,8 +37,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     (email: string, password: string, portal: Portal) => signIn('/api/auth/login', { email, password, portal }),
     [signIn],
   );
+  const customerLogin = useCallback(
+    (name: string, birthDate: string) => signIn('/api/auth/customer-login', { name, birthDate }),
+    [signIn],
+  );
   const register = useCallback(
-    (name: string, email: string, password: string) => signIn('/api/auth/register', { name, email, password }),
+    (name: string, birthDate: string) => signIn('/api/auth/register', { name, birthDate }),
     [signIn],
   );
 
@@ -47,6 +51,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, [logout]);
 
-  const value = useMemo(() => ({ user, login, register, logout }), [user, login, register, logout]);
+  const value = useMemo(
+    () => ({ user, login, customerLogin, register, logout }),
+    [user, login, customerLogin, register, logout],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
