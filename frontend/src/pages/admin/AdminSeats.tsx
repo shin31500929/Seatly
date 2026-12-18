@@ -14,7 +14,7 @@ const SEAT_SIZE = 44;
 
 type Draft = { code: string; type: SeatType; x: number; y: number };
 
-const PREFIX: Record<SeatType, string> = { COUNTER: 'C', TABLE: 'T', TERRACE: 'R' };
+const PREFIX: Record<SeatType, string> = { COUNTER: 'C', TABLE: 'S', TERRACE: 'T' };
 
 /** Suggests the next free code for a seat type, e.g. C-03 after C-01, C-02. */
 function nextCode(seats: Seat[], type: SeatType): string {
@@ -329,7 +329,7 @@ export function AdminSeats() {
                     value={draft.type}
                     onChange={(e) => {
                       const type = e.target.value as SeatType;
-                      // A fresh seat's suggested code follows its type (C-xx / S-xx).
+                      // A fresh seat's suggested code follows its type (C-xx / S-xx / T-xx).
                       const code = editing === NEW_ID && draft.code === nextCode(seats, draft.type) ? nextCode(seats, type) : draft.code;
                       setDraft({ ...draft, type, code });
                     }}

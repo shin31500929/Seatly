@@ -301,7 +301,7 @@ function Remaining({ label, ms }: { label: string; ms: number }) {
   );
 }
 
-/** Seat codes of the whole group holding this seat, e.g. "T-01・T-02". */
+/** Seat codes of the whole group holding this seat, e.g. "S-01・S-02". */
 function groupCodes(seat: StaffSeat): string {
   const codes = seat.session?.seatCodes;
   return codes && codes.length > 1 ? codes.join('・') : seat.code;
