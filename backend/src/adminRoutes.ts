@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { Prisma, Role, SeatState, SeatType } from '@prisma/client';
+import { Prisma, Role, SeatState, SeatType, SessionState } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from './lib/prisma.js';
@@ -9,7 +9,7 @@ import { createSeatQrToken, isOnStoreNetwork, isValidNetwork, normalizeIp, split
 
 /**
  * 管理者コンソール用 API（/api/admin 配下、ADMIN のみ。認証・権限は app.ts で付与）。
- * - 店舗: 追加・名前変更・削除（席が残っている店舗は削除不可）
+ * - 店舗: 追加・名前変更・削除（利用中/離席中の席がある店舗は削除不可。席も一緒に消え、利用履歴は残る）
  * - 座席: 追加・編集・削除（利用中/離席中の席は削除不可）
  * - アカウント: 一覧・作成・名前/権限/パスワード変更
  * - 店舗Wi-Fi: 登録・編集・削除（どの店舗で使うかは入店設定で選ぶ）
@@ -56,16 +56,25 @@ adminRouter.patch('/stores/:storeId', async (req, res) => {
 
 adminRouter.delete('/stores/:storeId', async (req, res) => {
   const storeId = String(req.params.storeId);
-  const store = await prisma.store.findUnique({ where: { id: storeId }, include: { _count: { select: { seats: true } } } });
+  const store = await prisma.store.findUnique({ where: { id: storeId } });
   if (!store) {
     res.status(404).json({ message: 'Store not found' });
     return;
   }
-  if (store._count.seats > 0) {
-    res.status(409).json({ message: 'Store has seats' });
+  // 利用中・離席中のお客さまがいない店舗だけ削除する。条件付き DELETE なので、同時に利用開始されても消えない。
+  // 席・セッションは店舗と一緒に消えるが、利用履歴は席番号・店舗名をコピーして持つので残る。
+  const deleted = await prisma.store.deleteMany({
+    where: {
+      id: storeId,
+      seats: { none: { state: { not: SeatState.VACANT } } },
+      sessions: { none: { state: { in: [SessionState.ACTIVE, SessionState.AWAY] } } },
+    },
+  });
+  if (deleted.count !== 1) {
+    res.status(409).json({ message: 'Store has seats in use' });
     return;
   }
-  await prisma.store.delete({ where: { id: storeId } });
+  emitLayoutChanged(storeId);
   res.status(204).end();
 });
 

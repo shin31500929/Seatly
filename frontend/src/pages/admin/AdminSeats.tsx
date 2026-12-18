@@ -46,6 +46,8 @@ export function AdminSeats() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [storeForm, setStoreForm] = useState<{ mode: 'add' | 'rename'; name: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /** 店舗削除の確認欄に入力した店舗名（null なら確認欄を閉じている） */
+  const [storeDeleteName, setStoreDeleteName] = useState<string | null>(null);
   const [arranging, setArranging] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -93,6 +95,7 @@ export function AdminSeats() {
     setStoreIdState(id);
     setNotice('');
     setStoreForm(null);
+    setStoreDeleteName(null);
   }
 
   async function run(action: () => Promise<string>) {
@@ -131,6 +134,7 @@ export function AdminSeats() {
     const name = store?.name ?? '';
     void run(async () => {
       await api(`/api/admin/stores/${storeId}`, { method: 'DELETE' });
+      setStoreDeleteName(null);
       await loadStores();
       return `「${name}」を削除しました。`;
     });
@@ -205,6 +209,7 @@ export function AdminSeats() {
   }
 
   const editingSeat = seats.find((s) => s.id === editing) ?? null;
+  const inUse = seats.filter((s) => s.state !== 'VACANT').length;
 
   // The map previews the draft: the edited seat moves live, and a new seat appears where it will go.
   const preview = useMemo<Seat[]>(() => {
@@ -260,13 +265,46 @@ export function AdminSeats() {
             <button className="link" onClick={() => setStoreForm({ mode: 'add', name: '' })}>
               ＋ 店舗を追加
             </button>
-            {store && seats.length === 0 ? (
-              <button className="link danger-link" onClick={deleteStore} disabled={busy}>
+            {store ? (
+              <button className="link danger-link" onClick={() => setStoreDeleteName('')} disabled={busy}>
                 この店舗を削除
               </button>
             ) : null}
           </div>
         )}
+        {store && storeDeleteName !== null ? (
+          <div className="confirm">
+            <p>
+              「{store.name}」を削除すると、登録されている席 {seats.length} 席と座席QRも一緒に削除され、元に戻せません。お客さまの利用履歴とスタンプは残ります。
+            </p>
+            {inUse > 0 ? (
+              <p className="error">利用中・離席中の席が {inUse} 席あります。全員の利用が終わるまで削除できません。</p>
+            ) : null}
+            <label>
+              確認のため店舗名を入力してください
+              <input
+                aria-label="削除する店舗名"
+                placeholder={store.name}
+                autoFocus
+                value={storeDeleteName}
+                onChange={(e) => setStoreDeleteName(e.target.value)}
+              />
+            </label>
+            <div className="row">
+              <button type="button" className="btn grow" onClick={() => setStoreDeleteName(null)}>
+                やめる
+              </button>
+              <button
+                type="button"
+                className="btn danger grow"
+                onClick={deleteStore}
+                disabled={busy || inUse > 0 || storeDeleteName.trim() !== store.name}
+              >
+                店舗を削除する
+              </button>
+            </div>
+          </div>
+        ) : null}
       </section>
 
       {store ? (
