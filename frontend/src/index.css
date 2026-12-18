@@ -1191,26 +1191,48 @@ select {
   z-index: 1;
 }
 
-.store-assign {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  font-weight: normal;
-  align-items: center;
-  gap: 6px;
-  margin: 4px 0;
-}
-
-.store-assign select {
-  width: auto;
-  padding: 4px 8px;
-}
-
 .store-name {
   margin-left: 8px;
   font-size: 14px;
   font-weight: 600;
   color: var(--muted);
   vertical-align: middle;
+}
+
+/* A vacant seat the group can still add while it is short of seats. */
+.seat.seat-addable {
+  animation: seat-addable-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes seat-addable-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(47, 111, 214, 0);
+  }
+  50% {
+    box-shadow:
+      0 0 0 3px #fff,
+      0 0 0 6px rgba(47, 111, 214, 0.55);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat.seat-addable {
+    animation: none;
+    box-shadow:
+      0 0 0 3px #fff,
+      0 0 0 5px rgba(47, 111, 214, 0.45);
+  }
+}
+
+/* Guest mode */
+.role-tag.guest {
+  background: var(--muted);
+}
+.guest-entry {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
 }

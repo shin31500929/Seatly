@@ -2,8 +2,11 @@ import { createContext, useContext } from 'react';
 import type { Portal } from './portal';
 import type { Role } from './types';
 
-/** portal はログインした画面。店舗アカウントは店員画面・管理画面のどちらにも入れるが、開けるのはログインした画面だけ。 */
-export type AuthUser = { name: string; role: Role; portal: Portal };
+/**
+ * portal はログインした画面。店舗アカウントは店員画面・管理画面のどちらにも入れるが、開けるのはログインした画面だけ。
+ * guest: 登録せずに使っているお客さま（スタンプは付かない）
+ */
+export type AuthUser = { name: string; role: Role; portal: Portal; guest?: boolean };
 export type AuthValue = {
   user: AuthUser | null;
   /** 店舗アカウント（ID＋パスワード）で店員画面または管理画面へ */
@@ -13,6 +16,8 @@ export type AuthValue = {
   /** お客さま（フルネーム＋生年月日） */
   customerLogin: (name: string, birthDate: string) => Promise<AuthUser>;
   register: (name: string, birthDate: string) => Promise<AuthUser>;
+  /** 登録せずにゲストとして使う */
+  guestLogin: () => Promise<AuthUser>;
   logout: () => void;
 };
 

@@ -27,9 +27,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signIn = useCallback(async (path: string, body: Record<string, string>): Promise<AuthUser> => {
-    const res = await api<{ token: string; role: Role; name: string; portal?: Portal }>(path, { method: 'POST', body });
+    const res = await api<{ token: string; role: Role; name: string; portal?: Portal; guest?: boolean }>(path, { method: 'POST', body });
     setToken(res.token);
-    const next: AuthUser = { name: res.name, role: res.role, portal: res.portal ?? 'user' };
+    const next: AuthUser = { name: res.name, role: res.role, portal: res.portal ?? 'user', ...(res.guest ? { guest: true } : {}) };
     localStorage.setItem(USER_KEY, JSON.stringify(next));
     setUser(next);
     return next;
@@ -52,14 +52,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [signIn],
   );
 
+  const guestLogin = useCallback(() => signIn('/api/auth/guest', {}), [signIn]);
+
   useEffect(() => {
     setUnauthorizedHandler(logout);
     return () => setUnauthorizedHandler(null);
   }, [logout]);
 
   const value = useMemo(
-    () => ({ user, login, storeSignup, customerLogin, register, logout }),
-    [user, login, storeSignup, customerLogin, register, logout],
+    () => ({ user, login, storeSignup, customerLogin, register, guestLogin, logout }),
+    [user, login, storeSignup, customerLogin, register, guestLogin, logout],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

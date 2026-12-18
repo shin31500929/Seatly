@@ -67,6 +67,8 @@ model User {
   /// 店舗アカウントの店舗（1店舗に1アカウント）。店舗を消すとアカウントも消える
   storeId      String?            @unique
   store        Store?             @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  /// 登録せずに使うゲスト。名前・生年月日を持たず、スタンプは付与しない
+  isGuest      Boolean            @default(false)
   sessions     Session[]
   stamps       StampAcquisition[]
   histories    UsageHistory[]

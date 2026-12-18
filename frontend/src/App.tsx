@@ -3,7 +3,7 @@ import { useAuth } from './authContext';
 import { History } from './pages/History';
 import { Home } from './pages/Home';
 import { Login } from './pages/Login';
-import { Stamps } from './pages/Stamps';
+import { GuestStamps, Stamps } from './pages/Stamps';
 import { Staff } from './pages/staff/Staff';
 import { Admin } from './pages/admin/Admin';
 import { PORTALS, portalForPath, type Portal } from './portal';
@@ -32,6 +32,11 @@ function App() {
   const navigate = useNavigate();
 
   function signOut() {
+    if (
+      user?.guest &&
+      !window.confirm('ゲストの利用を終了しますか？\n終了すると、この画面には戻れません（利用中の席は時間が来ると自動で解放されます）。')
+    )
+      return;
     const next = user ? PORTALS[user.portal].path : PORTALS.user.path;
     logout();
     navigate(next, { replace: true });
@@ -63,9 +68,10 @@ function App() {
           Seatly
           {area !== 'user' ? <span className="role-tag">{area === 'admin' ? '管理' : '店員'}</span> : null}
           {area !== 'user' ? <span className="store-name">{user.name}</span> : null}
+          {user.guest ? <span className="role-tag guest">ゲスト</span> : null}
         </h1>
         <button className="link" onClick={signOut}>
-          ログアウト
+          {user.guest ? 'ゲスト利用を終了' : 'ログアウト'}
         </button>
       </header>
       {area === 'user' ? (
@@ -82,7 +88,7 @@ function App() {
         <Route path={PORTALS.staff.path} element={area === 'staff' ? <AfterLogin portal={area} /> : <Login portal="staff" />} />
         <Route path={PORTALS.admin.path} element={area === 'admin' ? <AfterLogin portal={area} /> : <Login portal="admin" />} />
         <Route path="/" element={area === 'user' ? <Home /> : toHome} />
-        <Route path="/stamps" element={area === 'user' ? <Stamps /> : toHome} />
+        <Route path="/stamps" element={area === 'user' ? user.guest ? <GuestStamps /> : <Stamps /> : toHome} />
         <Route path="/collection" element={<Navigate to="/stamps" replace />} />
         <Route path="/history" element={area === 'user' ? <History /> : toHome} />
         <Route path="/staff/*" element={area === 'staff' ? <Staff /> : toHome} />

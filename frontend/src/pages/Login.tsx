@@ -19,7 +19,7 @@ const LEADS: Record<Portal, string> = {
  * 新規登録はお客さまの画面（お客さま）と管理画面（店舗アカウント＋店舗）だけ。
  */
 export function Login({ portal }: { portal: Portal }) {
-  const { login, storeSignup, customerLogin, register } = useAuth();
+  const { login, storeSignup, customerLogin, register, guestLogin } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [name, setName] = useState('');
   const [storeName, setStoreName] = useState('');
@@ -44,6 +44,18 @@ export function Login({ portal }: { portal: Portal }) {
       } else if (demo) await login(DEMO_STORE.loginId, DEMO_STORE.password, portal);
       else if (registering) await storeSignup(storeName.trim(), loginId.trim(), password);
       else await login(loginId.trim(), password, portal);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function startAsGuest() {
+    setBusy(true);
+    setError('');
+    try {
+      await guestLogin();
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -152,6 +164,14 @@ export function Login({ portal }: { portal: Portal }) {
       ) : (
         <p className="muted small">管理画面と同じ店舗アカウントでログインします。店舗アカウントは管理画面のログインページから作成できます。</p>
       )}
+      {portal === 'user' && !registering ? (
+        <div className="guest-entry">
+          <p className="muted small">登録せずに席だけ使うこともできます（スタンプは付きません）。</p>
+          <button type="button" className="btn" disabled={busy} onClick={startAsGuest}>
+            ゲストとして利用する
+          </button>
+        </div>
+      ) : null}
       {import.meta.env.DEV && !registering ? (
         <div className="demo">
           <p className="muted">開発用デモアカウント</p>

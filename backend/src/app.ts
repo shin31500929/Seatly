@@ -125,6 +125,16 @@ app.post('/api/auth/customer-login', authLimiter, async (req, res) => {
   res.json({ token, role: user.role, name: user.name });
 });
 
+/**
+ * ゲストとして利用（登録なし）。名前・生年月日を持たない一時的な利用者を作る。
+ * 席の利用はできるが、スタンプは付かない。ログアウトすると同じゲストには戻れない。
+ */
+app.post('/api/auth/guest', authLimiter, async (_req, res) => {
+  const user = await prisma.user.create({ data: { name: 'ゲスト', role: Role.USER, isGuest: true } });
+  const token = signJwt({ id: user.id, role: user.role, name: user.name, portal: 'user' });
+  res.status(201).json({ token, role: user.role, name: user.name, guest: true });
+});
+
 const loginIdSchema = z
   .string()
   .trim()
