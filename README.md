@@ -225,7 +225,7 @@ Session: ACTIVE <-> AWAY -> ENDED/FORCE_ENDED
 - お客さま（山田 花子）と店舗アカウント（shibuya）
 - サンプル店舗1件
 - 座席4席（カウンター/ソファ）
-- スタンプ3種（Common/Rare/Ultra Rare）
+- スタンプ7種（ノーマル3・レア2・ウルトラレア2、確率は seed.ts の weight。seed を再実行すると既存DBにも追加・確率更新される）
 
 ## 21. テスト方針
 - 単体: 時間通知・状態遷移ルール

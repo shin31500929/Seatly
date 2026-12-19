@@ -4,10 +4,15 @@ import { createSeatQrToken } from '../src/entryAuth.js';
 
 const prisma = new PrismaClient();
 
+// スタンプ7種。weight は抽選の重み（合計100なので、そのまま％として読める）
 const stampSeeds = [
-  { title: 'クラシックロゴ', imageEmoji: '☕', rarity: Rarity.COMMON, weight: 70 },
-  { title: 'ラテアート', imageEmoji: '🫖', rarity: Rarity.RARE, weight: 25 },
+  { title: 'クラシックロゴ', imageEmoji: '☕', rarity: Rarity.COMMON, weight: 25 },
+  { title: 'クロワッサン', imageEmoji: '🥐', rarity: Rarity.COMMON, weight: 20 },
+  { title: 'チョコチップクッキー', imageEmoji: '🍪', rarity: Rarity.COMMON, weight: 20 },
+  { title: 'ラテアート', imageEmoji: '🫖', rarity: Rarity.RARE, weight: 15 },
+  { title: 'ハニーミルクラテ', imageEmoji: '🍯', rarity: Rarity.RARE, weight: 12 },
   { title: 'ゴールデンビーンズ', imageEmoji: '✨', rarity: Rarity.ULTRA_RARE, weight: 5 },
+  { title: 'スターリーナイトカップ', imageEmoji: '🌟', rarity: Rarity.ULTRA_RARE, weight: 3 },
 ];
 
 async function main() {
@@ -49,7 +54,8 @@ async function main() {
   for (const seed of stampSeeds) {
     await prisma.stampDesign.upsert({
       where: { id: `${seed.rarity}-${seed.title}` },
-      update: {},
+      // 既存DBでも絵文字・確率を最新に合わせる（獲得済みスタンプはそのまま残る）
+      update: { imageEmoji: seed.imageEmoji, weight: seed.weight, isActive: true },
       create: { id: `${seed.rarity}-${seed.title}`, ...seed },
     });
   }
