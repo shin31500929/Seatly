@@ -53,26 +53,27 @@ enum Rarity {
 }
 
 model User {
-  id           String             @id @default(cuid())
+  id                String             @id @default(cuid())
   /// 店舗アカウントのログインID。お客さまは持たない（フルネーム＋生年月日でログイン）
   /// （DBの列名は以前のメールアドレス列 email のまま）
-  loginId      String?            @unique @map("email")
+  loginId           String?            @unique @map("email")
   /// 店舗アカウントのパスワード。お客さまは持たない
-  passwordHash String?
-  name         String
+  passwordHash      String?
+  name              String
   /// お客さまのログイン用: 生年月日（YYYY-MM-DD）と、空白を除いて正規化したフルネーム
-  birthDate    String?
-  nameKey      String?
-  role         Role               @default(USER)
+  birthDate         String?
+  nameKey           String?
+  role              Role               @default(USER)
   /// 店舗アカウントの店舗（1店舗に1アカウント）。店舗を消すとアカウントも消える
-  storeId      String?            @unique
-  store        Store?             @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  storeId           String?            @unique
+  store             Store?             @relation(fields: [storeId], references: [id], onDelete: Cascade)
   /// 登録せずに使うゲスト。名前・生年月日を持たず、スタンプは付与しない
-  isGuest      Boolean            @default(false)
-  sessions     Session[]
-  stamps       StampAcquisition[]
-  histories    UsageHistory[]
-  createdAt    DateTime           @default(now())
+  isGuest           Boolean            @default(false)
+  sessions          Session[]
+  stamps            StampAcquisition[]
+  histories         UsageHistory[]
+  pushSubscriptions PushSubscription[]
+  createdAt         DateTime           @default(now())
 
   @@unique([nameKey, birthDate])
 }
@@ -198,4 +199,18 @@ model Notification {
   kind      String
   isRead    Boolean  @default(false)
   createdAt DateTime @default(now())
+}
+
+/// スマホ・PCのプッシュ通知の宛先（Web Push）。ブラウザ（端末）ごとに1件。
+/// 同じ端末で別の人がログインして通知をオンにすると、その人の宛先に付け替える
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+
+  @@index([userId])
 }

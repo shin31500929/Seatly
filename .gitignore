@@ -9,3 +9,4 @@ frontend/dist
 .env
 backend/prisma/test.db
 backend/prisma/test.db-journal
+backend/.vapid-keys.json

@@ -116,6 +116,15 @@ User(STORE) 0..1---1 Store 1---* WifiNetwork
 - `GET /api/history/me`
 - `GET /api/notifications/me`
 - Socket.IO: 接続時に `auth: { token }`（JWT）を渡すと本人用ルームに入り、期限通知が `notification` イベントで即時に届く（座席の更新はトークンなしでも全員に配信）
+- プッシュ通知（Web Push）: `GET /api/push/public-key`（VAPID公開鍵）/ `POST /api/push/subscriptions`（この端末を通知先に登録。`PushSubscription.toJSON()` をそのまま送る）/ `POST /api/push/subscriptions/status`（`{ endpoint }` がログイン中の人の通知先か）/ `DELETE /api/push/subscriptions`（`{ endpoint }`）
+
+### スマホへのプッシュ通知
+- 期限の通知（利用終了・離席終了の10分前と5分前）と自動解放・店員による解放を、画面を閉じていても端末の通知で届ける。画面を開いているときは今まで通り画面内にも出る。
+- お客さまの座席画面の「📱 スマホに通知」から端末ごとにオン/オフする。ログアウトするとその端末には届かなくなる。
+- 使える条件: https（または localhost）で開いていること。iPhone/iPad は iOS 16.4 以降で、Safari の「ホーム画面に追加」から開いたときだけ（Safari のタブのままでは使えない）。Android の Chrome、PC の Chrome/Edge/Safari/Firefox はそのままで使える。
+- サーバーの設定: `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT`（`mailto:` かhttpsのURL）。鍵は `npx web-push generate-vapid-keys` で作る。開発中に未設定なら最初の起動時に作って `backend/.vapid-keys.json` に保存する（本番では未設定だと送信しない）。鍵を変えると、登録済みの端末には届かなくなる（各自オンにし直し）。
+- 宛先はブラウザのプッシュサービス（Google・Apple・Mozilla・Microsoft）のURLだけ受け付ける。もう使えない宛先（404/410）は自動で削除する。
+- Service Worker は `frontend/public/sw.js`、アプリ情報は `frontend/public/manifest.webmanifest`。
 
 ### 入店QRトークン
 - 形式: `store:<storeId>:<HMAC-SHA256署名>`（`ENTRY_QR_SECRET` で署名）
@@ -226,6 +235,7 @@ Session: ACTIVE <-> AWAY -> ENDED/FORCE_ENDED
 ## 22. 実装コード
 - Backend API: `backend/src/app.ts`
 - 通知スケジューラ: `backend/src/notifyScheduler.ts`
+- プッシュ通知: `backend/src/push.ts`, `frontend/src/push.ts`
 - Socket.IO: `backend/src/socket.ts`
 - Frontend UI: `frontend/src/App.tsx`
 
@@ -253,6 +263,16 @@ cd frontend
 npm install
 npm run dev
 ```
+
+### iPhoneでプッシュ通知を試す（https が必要）
+iPhone のプッシュ通知は https でしか使えないため、LAN の `http://192.168.x.x:5173` では試せない。[cloudflared](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) の無料トンネルで https のアドレスを作る。
+```bash
+brew install cloudflared            # 初回のみ
+cd backend && npm run dev           # ターミナル1
+cd frontend && VITE_API_URL= npm run dev   # ターミナル2（APIを開発サーバー経由にする）
+cloudflared tunnel --url http://localhost:5173   # ターミナル3。表示された https://xxxx.trycloudflare.com を使う
+```
+iPhone の Safari でその https のアドレスを開き、共有ボタン →「ホーム画面に追加」→ ホーム画面の Seatly を開いてログイン →「通知をオンにする」。席のQRも同じアドレスで開いた管理画面（`/admin/qr`）から印刷・表示する。
 
 ### デモアカウント
 - 利用者: 山田 花子 / 1990-01-01（フルネーム＋生年月日）

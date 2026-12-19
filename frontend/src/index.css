@@ -1236,3 +1236,29 @@ select {
   display: grid;
   gap: 8px;
 }
+
+/* スマホへのプッシュ通知の設定 */
+.push-card {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.push-card .row {
+  width: 100%;
+}
+
+.push-card h3 {
+  margin-bottom: 0;
+}
+
+.push-hint {
+  background: #fcefd0;
+  color: #6a4b07;
+  padding: 8px 10px;
+  border-radius: 10px;
+}
+
+.error-text {
+  color: var(--in-use);
+}
