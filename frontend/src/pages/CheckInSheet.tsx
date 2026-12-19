@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { SeatMap } from './SeatMap';
 import { api } from '../api';
 import type { Gender, Seat, Session } from '../types';
-import { capacityRangeFor, seatCapacity, SEAT_TYPE_LABEL } from '../types';
+import { capacityRangeFor, seatCapacity, seatsFitParty, seatTypeLabel } from '../types';
 
 const GENDERS: { value: Gender; label: string }[] = [
   { value: 'NO_ANSWER', label: '回答しない' },
@@ -30,24 +30,24 @@ export function CheckInSheet({ seat, seats, layout, entryToken, storeId, usageMi
   const [extra, setExtra] = useState<string[]>([]);
 
   const extraSeats = seats.filter((s) => extra.includes(s.id) && s.id !== seat.id);
-  const capacity = seatCapacity(seat.type) + extraSeats.reduce((sum, s) => sum + seatCapacity(s.type), 0);
+  const capacity = seatCapacity(seat) + extraSeats.reduce((sum, s) => sum + seatCapacity(s), 0);
   const range = capacityRangeFor(peopleCount);
-  const fits = capacity >= range.min && capacity <= range.max;
-  const canAdd = (s: Seat) => s.id !== seat.id && (extra.includes(s.id) || (s.state === 'VACANT' && capacity + seatCapacity(s.type) <= range.max));
+  const fits = seatsFitParty([seat, ...extraSeats].map(seatCapacity), peopleCount);
+  const canAdd = (s: Seat) => s.id !== seat.id && (extra.includes(s.id) || (s.state === 'VACANT' && capacity + seatCapacity(s) <= range.max));
   // Seats are short of the party: the group must pick more before it can start.
   const short = capacity < range.min;
   const needMin = range.min - capacity;
   const needMax = range.max - capacity;
   const needLabel = needMin === needMax ? `${needMin}名分` : `${needMin}〜${needMax}名分`;
   // Capacity the group could still add from the vacant seats on the map.
-  const addable = seats.filter((s) => s.id !== seat.id && !extra.includes(s.id) && s.state === 'VACANT').reduce((sum, s) => sum + seatCapacity(s.type), 0);
+  const addable = seats.filter((s) => s.id !== seat.id && !extra.includes(s.id) && s.state === 'VACANT').reduce((sum, s) => sum + seatCapacity(s), 0);
   const notEnoughVacant = short && addable < needMin;
 
   function changePeople(next: number) {
     const n = Math.min(8, Math.max(1, next));
     setPeopleCount(n);
     // Drop added seats when the party gets smaller than the seats it holds.
-    if (capacity > capacityRangeFor(n).max) setExtra([]);
+    if (extra.length && capacity > capacityRangeFor(n).max) setExtra([]);
   }
 
   function toggle(s: Seat) {
@@ -77,7 +77,7 @@ export function CheckInSheet({ seat, seats, layout, entryToken, storeId, usageMi
     <div className="sheet-backdrop" onClick={onClose}>
       <form className="sheet" onClick={(e) => e.stopPropagation()} onSubmit={submit} aria-labelledby="checkin-title">
         <h2 id="checkin-title">
-          {seat.code} を利用する <span className="tag">{SEAT_TYPE_LABEL[seat.type]}</span>
+          {seat.code} を利用する <span className="tag">{seatTypeLabel(seat)}</span>
         </h2>
         <p className="muted">
           利用時間は{usageMinutes / 60}時間です（残り10分を切ると1回だけ延長できます）。利用開始には<strong>店舗のWi-Fiへの接続</strong>が必要です。
@@ -112,7 +112,7 @@ export function CheckInSheet({ seat, seats, layout, entryToken, storeId, usageMi
               席数が不足しています。人数分の席を確保してください。
             </p>
           )}
-          {peopleCount > seatCapacity(seat.type) || extraSeats.length ? (
+          {peopleCount > seatCapacity(seat) || extraSeats.length ? (
             <SeatMap
               seats={seats}
               width={layout.width}

@@ -19,6 +19,8 @@ export type Seat = {
   storeId: string;
   code: string;
   type: SeatType;
+  /** テラス席の人数（ほかの種類は null） */
+  capacity?: number | null;
   state: SeatState;
   x: number;
   y: number;
@@ -106,17 +108,36 @@ export const SEAT_STATE_LABEL: Record<SeatState, string> = {
 export const SEAT_TYPE_LABEL: Record<SeatType, string> = {
   COUNTER: 'カウンター(1名)',
   TABLE: 'テーブル(2名)',
-  TERRACE: 'テラス(2名)',
+  TERRACE: 'テラス',
 };
 
-/** 席の定員。カウンターは1名、テーブル・テラスは2名（backend の seatCapacity と同じ）。 */
-export function seatCapacity(type: SeatType): number {
-  return type === 'COUNTER' ? 1 : 2;
+/** テラス席に設定できる人数の上限（backend の MAX_TERRACE_CAPACITY と同じ）。 */
+export const MAX_TERRACE_CAPACITY = 8;
+
+/** 席の定員。カウンターは1名、テーブルは2名、テラスは席ごとの人数（未設定なら2名）。backend の seatCapacity と同じ。 */
+export function seatCapacity(seat: { type: SeatType; capacity?: number | null }): number {
+  if (seat.type === 'COUNTER') return 1;
+  if (seat.type === 'TERRACE' && seat.capacity) return seat.capacity;
+  return 2;
+}
+
+/** 席の種類と人数の表示。例: 「カウンター(1名)」「テラス(6名)」 */
+export function seatTypeLabel(seat: { type: SeatType; capacity?: number | null }): string {
+  if (seat.type === 'TERRACE') return `テラス(${seatCapacity(seat)}名)`;
+  return SEAT_TYPE_LABEL[seat.type];
 }
 
 /** 人数に対して確保できる席の定員の合計: 人数以上、人数以上の最初の偶数まで。 */
 export function capacityRangeFor(peopleCount: number): { min: number; max: number } {
   return { min: peopleCount, max: peopleCount % 2 === 0 ? peopleCount : peopleCount + 1 };
+}
+
+/** 確保する席が人数に合うか。1席だけなら定員が人数以上でよい（backend の seatsFitParty と同じ）。 */
+export function seatsFitParty(capacities: number[], peopleCount: number): boolean {
+  const total = capacities.reduce((sum, c) => sum + c, 0);
+  const range = capacityRangeFor(peopleCount);
+  if (total < range.min) return false;
+  return total <= range.max || capacities.length === 1;
 }
 
 /** GET /api/admin/store: ログイン中の店舗アカウントの店舗 */

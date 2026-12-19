@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
-import { SEAT_TYPE_LABEL, type AdminStore, type SeatType } from '../../types';
+import { seatTypeLabel, type AdminStore, type SeatType } from '../../types';
 import { formatEntryHours, type EntryInfo } from './entryInfo';
 
 /**
@@ -16,7 +16,7 @@ function entryUrl(token: string): string {
   return url.toString();
 }
 
-type SeatQr = { id: string; code: string; type: SeatType; url: string; image: string };
+type SeatQr = { id: string; code: string; type: SeatType; capacity?: number | null; url: string; image: string };
 
 /** One QR code per seat of the logged-in store. Print them and stick each on its seat; customers scan the one on their seat. */
 export function SeatQr() {
@@ -37,7 +37,7 @@ export function SeatQr() {
           (info.seats ?? []).map(async (seat) => {
             const url = entryUrl(seat.token);
             const image = await QRCode.toDataURL(url, { width: 480, margin: 2, errorCorrectionLevel: 'M', color: { dark: '#2f2a25' } });
-            return { id: seat.id, code: seat.code, type: seat.type, url, image };
+            return { id: seat.id, code: seat.code, type: seat.type, capacity: seat.capacity, url, image };
           }),
         );
         if (alive) setQr({ seats, info });
@@ -102,7 +102,7 @@ export function SeatQr() {
                     <strong>店舗のWi-Fiに接続して</strong>読み取ると、この席の利用を始められます。
                   </p>
                   <p className="muted small">
-                    {SEAT_TYPE_LABEL[seat.type]}・最大2時間・離席30分まで
+                    {seatTypeLabel(seat)}・最大2時間・離席30分まで
                     {current.info.entryOpenTime ? `・受付 ${formatEntryHours(current.info)}` : ''}
                   </p>
                   <button className="link no-print" onClick={() => void copy(seat)}>

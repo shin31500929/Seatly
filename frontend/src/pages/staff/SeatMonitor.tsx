@@ -4,7 +4,7 @@ import { formatDuration, formatTime } from '../../format';
 import { useNow } from '../../useNow';
 import { useSeatSocket } from '../../useSeatSocket';
 import type { StaffSeat, StaffSeats } from '../../types';
-import { SEAT_TYPE_LABEL } from '../../types';
+import { seatTypeLabel } from '../../types';
 import { SeatLegend, SeatMap } from '../SeatMap';
 import { ALERT_MS, sessionTiming, shortLeft } from './seatTiming';
 
@@ -223,7 +223,7 @@ function ReleaseSheet({ seat, limits, now, onClose, onReleased, onStale }: Sheet
       <div className="sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-labelledby="release-title">
         <div className="row between">
           <div>
-            <p className="muted">{SEAT_TYPE_LABEL[seat.type]}</p>
+            <p className="muted">{seatTypeLabel(seat)}</p>
             <h2 id="release-title" className="seat-code">
               {groupCodes(seat)}
             </h2>

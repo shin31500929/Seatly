@@ -204,6 +204,25 @@ describe('admin: seats of the own store', () => {
     expect(await prisma.seat.count({ where: { storeId: ctx.store.id } })).toBe(1);
   });
 
+  it('lets the store set the number of people for a terrace seat only', async () => {
+    const add = (body: object) => request(app).post('/api/admin/seats').set(as(ctx.admin.token)).send(body);
+    const terrace = await add({ code: 'T-01', type: 'TERRACE', capacity: 6, x: 0, y: 100 }).expect(201);
+    expect(terrace.body.capacity).toBe(6);
+    // 人数を省くとテラスは2名
+    expect((await add({ code: 'T-02', type: 'TERRACE', x: 60, y: 100 }).expect(201)).body.capacity).toBe(2);
+    // テラス以外では人数を持たない
+    expect((await add({ code: 'S-01', type: 'TABLE', capacity: 6, x: 120, y: 100 }).expect(201)).body.capacity).toBeNull();
+    await add({ code: 'T-03', type: 'TERRACE', capacity: 0, x: 0, y: 200 }).expect(400);
+    await add({ code: 'T-03', type: 'TERRACE', capacity: 9, x: 0, y: 200 }).expect(400);
+
+    const patch = (body: object) => request(app).patch(`/api/admin/seats/${terrace.body.id}`).set(as(ctx.admin.token)).send(body);
+    // 位置だけ変えても人数はそのまま
+    expect((await patch({ x: 10 }).expect(200)).body.capacity).toBe(6);
+    expect((await patch({ capacity: 3 }).expect(200)).body.capacity).toBe(3);
+    // テーブルに変えると人数は消える
+    expect((await patch({ type: 'TABLE' }).expect(200)).body.capacity).toBeNull();
+  });
+
   it('cannot touch the seats of another store', async () => {
     const other = await prisma.store.create({ data: { name: '別店', layoutJson: '{}' } });
     const foreign = await prisma.seat.create({ data: { storeId: other.id, code: 'Z1', type: SeatType.COUNTER, x: 0, y: 0 } });

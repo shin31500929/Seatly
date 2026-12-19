@@ -112,8 +112,8 @@ describe('staff screen and admin screen', () => {
   it('gives one QR per seat of the own store', async () => {
     const qr = await request(app).get('/api/admin/store/seat-qr').set(auth(ctx.adminToken)).expect(200);
     expect(qr.body.seats).toEqual([
-      { id: ctx.a1.id, code: 'A1', type: 'COUNTER', token: createSeatQrToken(ctx.a1.id) },
-      { id: ctx.a2.id, code: 'A2', type: 'COUNTER', token: createSeatQrToken(ctx.a2.id) },
+      { id: ctx.a1.id, code: 'A1', type: 'COUNTER', capacity: null, token: createSeatQrToken(ctx.a1.id) },
+      { id: ctx.a2.id, code: 'A2', type: 'COUNTER', capacity: null, token: createSeatQrToken(ctx.a2.id) },
     ]);
     expect(qr.body.wifiNetworks).toEqual([{ id: expect.any(String), name: 'テストWi-Fi' }]);
   });

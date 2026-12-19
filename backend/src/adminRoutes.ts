@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { prisma } from './lib/prisma.js';
 import { getSocket } from './socket.js';
+import { MAX_TERRACE_CAPACITY } from './domain/sessionRules.js';
 import { createSeatQrToken, isOnStoreNetwork, isValidNetwork, isValidTime, normalizeIp, splitNetworks } from './entryAuth.js';
 
 /**
@@ -107,9 +108,17 @@ const seatSchema = z.object({
     .trim()
     .regex(/^[A-Za-z0-9-]{1,10}$/, '英数字とハイフン10文字まで'),
   type: z.nativeEnum(SeatType),
+  /** テラス席の人数。ほかの種類では無視する */
+  capacity: z.number().int().min(1).max(MAX_TERRACE_CAPACITY).nullable().optional(),
   x: z.number().int().min(0).max(2000),
   y: z.number().int().min(0).max(2000),
 });
+
+/** 人数を持てるのはテラス席だけ。テラス以外にしたら人数を消し、テラスで未指定なら今の値（なければ2名）にする。 */
+function seatCapacityFor(type: SeatType, requested: number | null | undefined, current: number | null): number | null {
+  if (type !== SeatType.TERRACE) return null;
+  return requested ?? current ?? 2;
+}
 
 adminRouter.get('/seats', async (req, res) => {
   const seats = await prisma.seat.findMany({ where: { storeId: storeId(req) }, orderBy: { code: 'asc' } });
@@ -120,7 +129,8 @@ adminRouter.post('/seats', async (req, res) => {
   const parsed = seatSchema.safeParse(req.body);
   if (!parsed.success) return invalid(res, parsed.error);
   try {
-    const seat = await prisma.seat.create({ data: { storeId: storeId(req), ...parsed.data } });
+    const capacity = seatCapacityFor(parsed.data.type, parsed.data.capacity, null);
+    const seat = await prisma.seat.create({ data: { storeId: storeId(req), ...parsed.data, capacity } });
     emitLayoutChanged(storeId(req));
     res.status(201).json(seat);
   } catch (error) {
@@ -139,7 +149,9 @@ adminRouter.patch('/seats/:seatId', async (req, res) => {
   if (!seat) return;
   try {
     // 利用中の席でも席番号・種類・位置は変えられる（利用状態には触れない）
-    const updated = await prisma.seat.update({ where: { id: seat.id }, data: parsed.data });
+    // 人数の変更は次に始まる利用から（利用中のグループの確保席はそのまま）
+    const capacity = seatCapacityFor(parsed.data.type ?? seat.type, parsed.data.capacity, seat.capacity);
+    const updated = await prisma.seat.update({ where: { id: seat.id }, data: { ...parsed.data, capacity } });
     emitLayoutChanged(seat.storeId);
     res.json(updated);
   } catch (error) {
@@ -218,7 +230,7 @@ adminRouter.get('/store/seat-qr', async (req, res) => {
     entryOpenTime: store.entryOpenTime,
     entryCloseTime: store.entryCloseTime,
     wifiNetworks: store.wifiNetworks,
-    seats: store.seats.map((s) => ({ id: s.id, code: s.code, type: s.type, token: createSeatQrToken(s.id) })),
+    seats: store.seats.map((s) => ({ id: s.id, code: s.code, type: s.type, capacity: s.capacity, token: createSeatQrToken(s.id) })),
   });
 });
 
