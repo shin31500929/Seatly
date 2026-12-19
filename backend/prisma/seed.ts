@@ -7,7 +7,7 @@ const prisma = new PrismaClient();
 // スタンプ7種。weight は抽選の重み（合計100なので、そのまま％として読める）
 const stampSeeds = [
   { title: 'クラシックロゴ', imageEmoji: '☕', rarity: Rarity.COMMON, weight: 25 },
-  { title: 'クロワッサン', imageEmoji: '🥐', rarity: Rarity.COMMON, weight: 20 },
+  { title: 'チーズケーキ', imageEmoji: '🍰', rarity: Rarity.COMMON, weight: 20 },
   { title: 'チョコチップクッキー', imageEmoji: '🍪', rarity: Rarity.COMMON, weight: 20 },
   { title: 'ラテアート', imageEmoji: '🫖', rarity: Rarity.RARE, weight: 15 },
   { title: 'ハニーミルクラテ', imageEmoji: '🍯', rarity: Rarity.RARE, weight: 12 },
@@ -59,6 +59,12 @@ async function main() {
       create: { id: `${seed.rarity}-${seed.title}`, ...seed },
     });
   }
+
+  // 一覧から外したスタンプは抽選に出さない（獲得済みの分は消さずに残す）
+  await prisma.stampDesign.updateMany({
+    where: { id: { notIn: stampSeeds.map((seed) => `${seed.rarity}-${seed.title}`) } },
+    data: { isActive: false },
+  });
 
   if (!store.seats.length) {
     throw new Error('Seat seed failed');
