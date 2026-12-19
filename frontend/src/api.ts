@@ -29,8 +29,9 @@ export function setUnauthorizedHandler(handler: (() => void) | null): void {
   onUnauthorized = handler;
 }
 
-export async function api<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
-  const token = getToken();
+export async function api<T>(path: string, init: { method?: string; body?: unknown; token?: string | null } = {}): Promise<T> {
+  // token: 画面のログインを消す直前など、今の画面とは別に保存しておいたトークンで呼ぶとき
+  const token = init.token !== undefined ? init.token : getToken();
   const headers: Record<string, string> = {};
   if (init.body !== undefined) headers['content-type'] = 'application/json';
   if (token) headers.authorization = `Bearer ${token}`;
@@ -89,6 +90,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   'Seat is in use': '利用中・離席中の席は削除できません。空席になってから削除してください。',
   'Store has seats in use': '利用中・離席中の席がある店舗は削除できません。全員の利用が終わってから削除してください。',
   Forbidden: 'この操作を行う権限がありません。',
+  'Push not configured': 'サーバーの通知の設定が完了していないため、通知をオンにできません。',
+  'Invalid push subscription': 'このブラウザでは通知をオンにできませんでした。',
 };
 
 function translateError(status: number, raw: string): string {

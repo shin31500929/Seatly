@@ -8,6 +8,7 @@ import type { AppNotification, CurrentSession, Seat, Session, StampDesign, Store
 import { RARITY_LABEL, sessionSeats } from '../types';
 import { CheckInSheet } from './CheckInSheet';
 import { MySessionCard } from './MySessionCard';
+import { PushToggle } from './PushToggle';
 import { SeatLegend, SeatMap } from './SeatMap';
 
 const DISMISSED_KEY = 'seatly.dismissedNotifications';
@@ -213,6 +214,8 @@ export function Home() {
       ) : !error ? (
         <p className="muted">読み込み中…</p>
       ) : null}
+
+      <PushToggle />
 
       {selected && store && entryToken ? (
         <CheckInSheet

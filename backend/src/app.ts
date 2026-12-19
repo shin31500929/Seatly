@@ -24,6 +24,7 @@ import { config } from './config.js';
 import { seatColor, usageEndsAt } from './domain/sessionRules.js';
 import { adminRouter } from './adminRoutes.js';
 import { expiryReason, finishSession, heldSeatIds, SessionConflictError, startSession } from './sessionService.js';
+import { pushSubscriptionSchema, removeSubscription, saveSubscription, vapidKeys } from './push.js';
 
 const startSchema = z.object({
   storeId: z.string(),
@@ -562,6 +563,34 @@ app.get('/api/history/me', requireAuth, async (req, res) => {
     orderBy: { endedAt: 'desc' },
   });
   res.json(history);
+});
+
+// スマホ・PCへのプッシュ通知（Web Push）。ブラウザはこの公開鍵で宛先を作り、宛先をサーバーに登録する
+app.get('/api/push/public-key', (_req, res) => {
+  res.json({ publicKey: vapidKeys()?.publicKey ?? null });
+});
+
+app.post('/api/push/subscriptions', requireAuth, async (req, res) => {
+  const parsed = pushSubscriptionSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: 'Invalid push subscription' });
+  if (!vapidKeys()) return res.status(503).json({ message: 'Push not configured' });
+  await saveSubscription(req.authUser!.id, parsed.data);
+  res.status(201).json({ ok: true });
+});
+
+// この端末の通知が、ログイン中の人の宛先としてオンになっているか（画面の表示用）
+app.post('/api/push/subscriptions/status', requireAuth, async (req, res) => {
+  const parsed = z.object({ endpoint: z.string().max(2000) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: 'Invalid push subscription' });
+  const found = await prisma.pushSubscription.findUnique({ where: { endpoint: parsed.data.endpoint } });
+  res.json({ active: found?.userId === req.authUser!.id });
+});
+
+app.delete('/api/push/subscriptions', requireAuth, async (req, res) => {
+  const parsed = z.object({ endpoint: z.string().max(2000) }).safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ message: 'Invalid push subscription' });
+  await removeSubscription(req.authUser!.id, parsed.data.endpoint);
+  res.json({ ok: true });
 });
 
 app.get('/api/notifications/me', requireAuth, async (req, res) => {

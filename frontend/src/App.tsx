@@ -7,6 +7,7 @@ import { GuestStamps, Stamps } from './pages/Stamps';
 import { Staff } from './pages/staff/Staff';
 import { Admin } from './pages/admin/Admin';
 import { PORTALS, portalForPath, type Portal } from './portal';
+import { forgetPushOnLogout } from './push';
 
 type FromState = { from?: string } | null;
 
@@ -38,6 +39,8 @@ function App() {
     )
       return;
     const next = user ? PORTALS[user.portal].path : PORTALS.user.path;
+    // ログアウトしたあと、この端末にその人の通知が届かないようにする
+    if (user?.portal === 'user') forgetPushOnLogout();
     logout();
     navigate(next, { replace: true });
   }

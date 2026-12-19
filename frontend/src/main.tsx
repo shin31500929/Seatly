@@ -4,9 +4,11 @@ import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import { AuthProvider } from './auth';
 import { captureEntryTokenFromUrl } from './entryToken';
+import { registerServiceWorker } from './push';
 import './index.css';
 
 captureEntryTokenFromUrl();
+registerServiceWorker();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
