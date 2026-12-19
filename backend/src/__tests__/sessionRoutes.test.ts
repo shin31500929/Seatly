@@ -234,6 +234,18 @@ describe('group seating by party size', () => {
       .expect(201);
   });
 
+  it('uses the number of people set for a terrace seat', async () => {
+    const terrace = await prisma.seat.create({ data: { storeId: ctx.store.id, code: 'R6', type: SeatType.TERRACE, capacity: 6, x: 0, y: 100 } });
+    const table = await prisma.seat.create({ data: { storeId: ctx.store.id, code: 'T9', type: SeatType.TABLE, x: 50, y: 100 } });
+    const body = { ...ctx.body, seatId: terrace.id, entryToken: createSeatQrToken(terrace.id) };
+    // 6名用テラス1席なら4名でも6名でも使える
+    const four = await start({ ...body, peopleCount: 4 }).expect(201);
+    await request(app).post(`/api/sessions/${four.body.id}/end`).set('Authorization', `Bearer ${ctx.tokens[0]}`).expect(200);
+    // 6名用テラス+テーブル（8名分）は4名には多すぎ、8名ならOK
+    await start({ ...body, peopleCount: 4, extraSeatIds: [table.id] }).expect(400);
+    await start({ ...body, peopleCount: 8, extraSeatIds: [table.id] }).expect(201);
+  });
+
   it('claims all seats or none', async () => {
     const s = await seats();
     await prisma.seat.update({ where: { id: s.t2.id }, data: { state: SeatState.IN_USE } });

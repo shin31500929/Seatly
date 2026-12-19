@@ -1,5 +1,5 @@
 import type { Seat } from '../types';
-import { SEAT_STATE_LABEL, SEAT_TYPE_LABEL } from '../types';
+import { SEAT_STATE_LABEL, seatTypeLabel } from '../types';
 
 type Props = {
   seats: Seat[];
@@ -51,8 +51,8 @@ export function SeatMap({ seats, width, height: floorHeight, mySeatId, selectabl
             }}
             disabled={!available}
             onClick={() => onSelect(seat)}
-            aria-label={`${seat.code} ${SEAT_TYPE_LABEL[seat.type]} ${mine ? 'あなたの席' : SEAT_STATE_LABEL[seat.state]}`}
-            title={`${seat.code}（${SEAT_TYPE_LABEL[seat.type]}）${SEAT_STATE_LABEL[seat.state]}`}
+            aria-label={`${seat.code} ${seatTypeLabel(seat)} ${mine ? 'あなたの席' : SEAT_STATE_LABEL[seat.state]}`}
+            title={`${seat.code}（${seatTypeLabel(seat)}）${SEAT_STATE_LABEL[seat.state]}`}
           >
             {seat.code}
             {note ? <small className="seat-note">{note}</small> : null}

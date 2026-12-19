@@ -4,7 +4,7 @@ import type { SeatType } from '../../types';
 export type EntryInfo = {
   storeId: string;
   /** GET /api/admin/store/seat-qr only: one QR token per seat */
-  seats?: { id: string; code: string; type: SeatType; token: string }[];
+  seats?: { id: string; code: string; type: SeatType; capacity?: number | null; token: string }[];
   entryOpenTime: string | null;
   entryCloseTime: string | null;
   /** この店舗で使う店舗Wi-Fi */

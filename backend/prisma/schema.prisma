@@ -13,7 +13,7 @@ enum Role {
   STORE
 }
 
-/// 席の種類。カウンターは1名用、テーブル・テラスは2名用
+/// 席の種類。カウンターは1名用、テーブルは2名用、テラスは人数を席ごとに設定（未設定なら2名）
 enum SeatType {
   COUNTER
   TABLE
@@ -114,6 +114,8 @@ model Seat {
   storeId  String
   code     String
   type     SeatType
+  /// テラス席の人数（1〜8名、店舗が自由に設定）。カウンター・テーブルは null（1名・2名固定）
+  capacity Int?
   state    SeatState @default(VACANT)
   x        Int
   y        Int

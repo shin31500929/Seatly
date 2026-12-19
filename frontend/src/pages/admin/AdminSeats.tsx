@@ -4,7 +4,7 @@ import { api } from '../../api';
 import { useAuth } from '../../authContext';
 import { useSeatSocket } from '../../useSeatSocket';
 import type { AdminStore, Seat, SeatType } from '../../types';
-import { SEAT_STATE_LABEL, SEAT_TYPE_LABEL } from '../../types';
+import { MAX_TERRACE_CAPACITY, SEAT_STATE_LABEL, SEAT_TYPE_LABEL } from '../../types';
 import { SeatMap } from '../SeatMap';
 import { AccountCard } from './AccountCard';
 import { FloorEditor, type Layout } from './FloorEditor';
@@ -13,7 +13,8 @@ const NEW_ID = '__new__';
 const STEP = 10;
 const SEAT_SIZE = 44;
 
-type Draft = { code: string; type: SeatType; x: number; y: number };
+/** capacity はテラス席の人数（ほかの種類では送っても無視される） */
+type Draft = { code: string; type: SeatType; capacity: number; x: number; y: number };
 
 const PREFIX: Record<SeatType, string> = { COUNTER: 'C', TABLE: 'S', TERRACE: 'T' };
 
@@ -119,14 +120,14 @@ export function AdminSeats() {
   function startAdd() {
     const type: SeatType = 'COUNTER';
     setEditing(NEW_ID);
-    setDraft({ type, code: nextCode(seats, type), ...nextPosition(seats, width) });
+    setDraft({ type, code: nextCode(seats, type), capacity: 2, ...nextPosition(seats, width) });
     setConfirmDelete(false);
     setNotice('');
   }
 
   function startEdit(seat: Seat) {
     setEditing(seat.id);
-    setDraft({ code: seat.code, type: seat.type, x: seat.x, y: seat.y });
+    setDraft({ code: seat.code, type: seat.type, capacity: seat.capacity ?? 2, x: seat.x, y: seat.y });
     setConfirmDelete(false);
     setNotice('');
   }
@@ -144,7 +145,7 @@ export function AdminSeats() {
   function saveSeat(e: FormEvent) {
     e.preventDefault();
     if (!draft) return;
-    const body = { ...draft, code: draft.code.trim().toUpperCase() };
+    const body = { ...draft, code: draft.code.trim().toUpperCase(), capacity: draft.type === 'TERRACE' ? draft.capacity : null };
     void run(async () => {
       if (editing === NEW_ID) {
         await api('/api/admin/seats', { method: 'POST', body });
@@ -189,7 +190,7 @@ export function AdminSeats() {
   // The map previews the draft: the edited seat moves live, and a new seat appears where it will go.
   const preview = useMemo<Seat[]>(() => {
     if (!draft || !editing) return seats;
-    const draftSeat = { ...draft, code: draft.code || '?' };
+    const draftSeat = { ...draft, code: draft.code || '?', capacity: draft.type === 'TERRACE' ? draft.capacity : null };
     if (editing === NEW_ID) return [...seats, { id: NEW_ID, storeId, state: 'VACANT', ...draftSeat }];
     return seats.map((s) => (s.id === editing ? { ...s, ...draftSeat } : s));
   }, [seats, draft, editing, storeId]);
@@ -349,6 +350,22 @@ export function AdminSeats() {
                     ))}
                   </select>
                 </label>
+                {draft.type === 'TERRACE' ? (
+                  <label>
+                    人数
+                    <select
+                      aria-label="テラス席の人数"
+                      value={draft.capacity}
+                      onChange={(e) => setDraft({ ...draft, capacity: Number(e.target.value) })}
+                    >
+                      {Array.from({ length: MAX_TERRACE_CAPACITY }, (_, i) => i + 1).map((n) => (
+                        <option key={n} value={n}>
+                          {n}名
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
               </div>
               <div className="row position">
                 <label>

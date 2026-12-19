@@ -2,7 +2,7 @@ import { EntryMethod, Gender, SeatState, SessionState } from '@prisma/client';
 import { prisma } from './lib/prisma.js';
 import { getSocket } from './socket.js';
 import { config } from './config.js';
-import { capacityRangeFor, seatCapacity, usageEndsAt } from './domain/sessionRules.js';
+import { seatCapacity, seatsFitParty, usageEndsAt } from './domain/sessionRules.js';
 import { notifyUser } from './notifications.js';
 
 const OPEN_STATES: SessionState[] = [SessionState.ACTIVE, SessionState.AWAY];
@@ -43,7 +43,7 @@ export async function heldSeatIds(session: { id: string; seatId: string }): Prom
 /**
  * 席の確保とセッション作成を1つのトランザクションで行う。
  * グループは代表の席（QRを読み取った席）に加えてほかの空席も確保できる。席の定員の合計は
- * 人数以上かつ「人数以上の最初の偶数」までに限る（capacityRangeFor）。
+ * 人数以上かつ「人数以上の最初の偶数」までに限る（1席だけなら定員が人数以上でよい。seatsFitParty）。
  * 「空席なら利用中にする」を条件付き UPDATE で行うため、同じ席への同時リクエストが
  * あっても成功するのは1件だけになる（チェックと書き込みの間に隙間がない）。
  * 書き込みを先に行うことで、SQLite では書き込みロックを先に取得し、
@@ -55,9 +55,7 @@ export async function startSession(input: StartSessionInput) {
   if (seats.length !== seatIds.length) {
     throw new SessionConflictError('seat_not_vacant', 'Seat not vacant');
   }
-  const capacity = seats.reduce((sum, s) => sum + seatCapacity(s.type), 0);
-  const range = capacityRangeFor(input.peopleCount);
-  if (capacity < range.min || capacity > range.max) {
+  if (!seatsFitParty(seats.map(seatCapacity), input.peopleCount)) {
     throw new SessionConflictError('party_size', 'Seats do not fit the party size');
   }
 

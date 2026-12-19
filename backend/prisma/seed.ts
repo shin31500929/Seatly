@@ -16,8 +16,8 @@ async function main() {
   await prisma.user.upsert({
     where: { nameKey_birthDate: { nameKey: '山田花子', birthDate: '1990-01-01' } },
     update: {},
-    // デモ利用者: フルネーム「山田 花子」・生年月日 1990-01-01 でログイン
-    create: { name: '山田 花子', nameKey: '山田花子', birthDate: '1990-01-01', role: Role.USER },
+    // デモ利用者: フルネーム「山田花子」・生年月日 1990-01-01 でログイン
+    create: { name: '山田花子', nameKey: '山田花子', birthDate: '1990-01-01', role: Role.USER },
   });
 
   const store = await prisma.store.upsert({

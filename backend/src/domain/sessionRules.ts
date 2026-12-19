@@ -46,9 +46,14 @@ export function seatColor(state: 'VACANT' | 'IN_USE' | 'AWAY'): 'green' | 'red' 
   return 'yellow';
 }
 
-/** 席の定員。カウンターは1名、テーブル・テラスは2名。 */
-export function seatCapacity(type: SeatType): number {
-  return type === SeatType.COUNTER ? 1 : 2;
+/** テラス席に設定できる人数の上限（1グループの人数の上限と同じ）。 */
+export const MAX_TERRACE_CAPACITY = 8;
+
+/** 席の定員。カウンターは1名、テーブルは2名、テラスは席ごとに設定した人数（未設定なら2名）。 */
+export function seatCapacity(seat: { type: SeatType; capacity?: number | null }): number {
+  if (seat.type === SeatType.COUNTER) return 1;
+  if (seat.type === SeatType.TERRACE && seat.capacity) return seat.capacity;
+  return 2;
 }
 
 /**
@@ -57,4 +62,15 @@ export function seatCapacity(type: SeatType): number {
  */
 export function capacityRangeFor(peopleCount: number): { min: number; max: number } {
   return { min: peopleCount, max: peopleCount % 2 === 0 ? peopleCount : peopleCount + 1 };
+}
+
+/**
+ * 確保する席（定員の一覧）が人数に合うか。基本は capacityRangeFor の範囲内。
+ * ただし1席だけなら、定員が人数以上であれば使える（例: 6名用テラスに4名）。
+ */
+export function seatsFitParty(capacities: number[], peopleCount: number): boolean {
+  const total = capacities.reduce((sum, c) => sum + c, 0);
+  const range = capacityRangeFor(peopleCount);
+  if (total < range.min) return false;
+  return total <= range.max || capacities.length === 1;
 }

@@ -6,7 +6,7 @@ import { PORTALS, type Portal } from '../portal';
 /** 開発用のデモ店舗アカウント（seed が作成）。店員画面・管理画面のどちらにも入れる */
 const DEMO_STORE = { loginId: 'shibuya', password: 'password123' };
 /** 開発用のデモ利用者（seed が作成） */
-const DEMO_CUSTOMER = { name: '山田 花子', birthDate: '1990-01-01' };
+const DEMO_CUSTOMER = { name: '山田花子', birthDate: '1990-01-01' };
 
 const LEADS: Record<Portal, string> = {
   user: 'お名前（フルネーム）と生年月日でログインしてください。',
@@ -89,7 +89,7 @@ export function Login({ portal }: { portal: Portal }) {
                 autoComplete="name"
                 required
                 maxLength={40}
-                placeholder="例: 山田 花子"
+                placeholder="例: 山田花子"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />

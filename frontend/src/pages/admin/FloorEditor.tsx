@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 import type { Seat } from '../../types';
-import { SEAT_TYPE_LABEL } from '../../types';
+import { seatTypeLabel } from '../../types';
 import { SEAT_SIZE } from '../SeatMap';
 
 /** Seats snap to this grid (store-layout units) while dragging. */
@@ -228,7 +228,7 @@ export function FloorEditor({ seats, width, height, busy, onSave, onCancel }: Pr
               onPointerCancel={onPointerUp}
               onKeyDown={(e) => onKeyDown(e, seat)}
               onClick={() => setSelected(seat.id)}
-              aria-label={`${seat.code} ${SEAT_TYPE_LABEL[seat.type]} 横${p.x} 縦${p.y}（矢印キーで移動）`}
+              aria-label={`${seat.code} ${seatTypeLabel(seat)} 横${p.x} 縦${p.y}（矢印キーで移動）`}
             >
               {seat.code}
             </button>
