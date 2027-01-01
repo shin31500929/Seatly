@@ -49,5 +49,11 @@
     "esbuild@0.28.1": true,
     "fsevents@2.3.3": true,
     "prisma@6.19.3": true
+  },
+  "overrides": {
+    "@prisma/config": {
+      "deepmerge-ts": "^8.0.0",
+      "effect": "^3.22.1"
+    }
   }
 }
